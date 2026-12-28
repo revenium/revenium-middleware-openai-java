@@ -12,12 +12,14 @@ Transparent metering middleware for the [OpenAI Java SDK](https://github.com/ope
 - **Azure model resolution** -- resolves Azure deployment names to canonical model names via regex heuristics
 - **Business metadata** -- attach trace IDs, subscriber info, task types, and more to every metering event
 - **Fire-and-forget** -- metering runs asynchronously on a dedicated thread pool; never blocks your API calls
-- **Graceful degradation** -- metering failures are logged and silently dropped; your application is never affected
+- **Graceful degradation** -- if usage cannot be recorded, your metered OpenAI call still returns its answer; the usage record may be missing or incomplete
 
 ## Requirements
 
 - Java 11+
-- OpenAI Java SDK 4.x (`com.openai:openai-java`)
+- OpenAI Java SDK 4.x or 5.x (`com.openai:openai-java`), tested on 4.0.0, 4.20.0, 4.119.0, 5.0.0 and 5.12.1
+  - The examples below use the 4.x getters. On 5.x, required getters return `Optional`: use `choicesOrThrow()`, `messageOrThrow()` and `deltaOrThrow()` instead of `choices()`, `message()` and `delta()`.
+  - On 5.x, delete a stored response with `client.unwrap().responses().delete(...)` or `client.responsesAsync().delete(...)`. The sync `client.responses().delete(...)` throws an error on 5.x before it sends the request.
 
 ## Installation
 
@@ -289,7 +291,7 @@ Each wrapper:
 3. Builds a `MeteringEvent` and sends it via `MeteringClient.send()` asynchronously
 4. Returns the original response unchanged
 
-Metering never blocks your API calls and never propagates errors to your application.
+Metering does not block your API calls, and a failure to record usage is not passed on to your application.
 
 ## Thread Safety
 
