@@ -138,6 +138,8 @@ ReveniumInstrumentedClient client = ReveniumOpenAIMiddleware.wrap(openai, config
 
 Programmatic values override environment variables.
 
+`build()` trims white space around the API key and throws `IllegalStateException` when the key is missing or holds a character that an HTTP header cannot safely carry; the message does not contain the key.
+
 ## Usage Examples
 
 ### Chat Completions (Non-Streaming)

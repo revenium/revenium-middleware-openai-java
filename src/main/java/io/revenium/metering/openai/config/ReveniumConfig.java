@@ -24,9 +24,9 @@ public final class ReveniumConfig {
     private final String apiKey;
     private final String baseUrl;
 
-    private ReveniumConfig(Builder builder) {
-        this.apiKey = builder.apiKey;
-        this.baseUrl = builder.baseUrl;
+    private ReveniumConfig(String apiKey, String baseUrl) {
+        this.apiKey = apiKey;
+        this.baseUrl = baseUrl;
     }
 
     /**
@@ -91,14 +91,31 @@ public final class ReveniumConfig {
         /**
          * Builds the {@link ReveniumConfig}.
          *
-         * @throws IllegalStateException if no API key was provided via env var or programmatic call
+         * @throws IllegalStateException if the API key is missing or blank, or if it contains a
+         *         character that an HTTP header cannot safely carry; the message does not contain
+         *         the key
          */
         public ReveniumConfig build() {
-            if (apiKey == null || apiKey.isEmpty()) {
+            String key = apiKey == null ? "" : withoutSurroundingSpace(apiKey);
+            if (key.isEmpty()) {
                 throw new IllegalStateException(
                         "API key is required. Set REVENIUM_METERING_API_KEY or call .apiKey(\"...\")");
             }
-            return new ReveniumConfig(this);
+            if (!canBeCarriedInHeader(key)) {
+                throw new IllegalStateException(
+                        "API key contains a space, a line break or another character that an HTTP header "
+                                + "cannot safely carry. Check REVENIUM_METERING_API_KEY or the value passed "
+                                + "to .apiKey(\"...\")");
+            }
+            return new ReveniumConfig(key, baseUrl);
+        }
+
+        private static String withoutSurroundingSpace(String value) {
+            return value.replaceAll("^[\\s\\p{Z}]+|[\\s\\p{Z}]+\\z", "");
+        }
+
+        private static boolean canBeCarriedInHeader(String value) {
+            return value.chars().allMatch(c -> c >= '!' && c <= '~');
         }
     }
 }
