@@ -21,16 +21,19 @@ public final class ReveniumConfig {
 
     private static final Logger log = LoggerFactory.getLogger(ReveniumConfig.class);
 
+    private static final String NO_KEY = "";
+
     private final String apiKey;
     private final String baseUrl;
 
-    private ReveniumConfig(Builder builder) {
-        this.apiKey = builder.apiKey;
-        this.baseUrl = builder.baseUrl;
+    private ReveniumConfig(String apiKey, String baseUrl) {
+        this.apiKey = apiKey;
+        this.baseUrl = baseUrl;
     }
 
     /**
-     * Returns the Revenium metering API key.
+     * Returns the Revenium metering API key, or an empty string when the configured key is blank
+     * or cannot be sent in an HTTP header, in which case usage is not recorded.
      */
     public String apiKey() {
         return apiKey;
@@ -89,7 +92,9 @@ public final class ReveniumConfig {
         }
 
         /**
-         * Builds the {@link ReveniumConfig}.
+         * Builds the {@link ReveniumConfig}. White space around the API key is removed. A key that
+         * is then blank, or holds a character that an HTTP header cannot safely carry, is dropped
+         * with one warning that usage is not being recorded.
          *
          * @throws IllegalStateException if no API key was provided via env var or programmatic call
          */
@@ -98,7 +103,26 @@ public final class ReveniumConfig {
                 throw new IllegalStateException(
                         "API key is required. Set REVENIUM_METERING_API_KEY or call .apiKey(\"...\")");
             }
-            return new ReveniumConfig(this);
+            return new ReveniumConfig(sendableKey(apiKey), baseUrl);
+        }
+
+        private static String sendableKey(String configuredKey) {
+            String key = withoutSurroundingSpace(configuredKey);
+            if (!key.isEmpty() && canBeCarriedInHeader(key)) {
+                return key;
+            }
+            log.warn("Revenium usage is not being recorded: the API key is blank or holds a character "
+                    + "that an HTTP header cannot safely carry. Check REVENIUM_METERING_API_KEY or the "
+                    + "value passed to .apiKey(\"...\")");
+            return NO_KEY;
+        }
+
+        private static String withoutSurroundingSpace(String value) {
+            return value.replaceAll("^[\\s\\p{Z}]+|[\\s\\p{Z}]+\\z", "");
+        }
+
+        private static boolean canBeCarriedInHeader(String value) {
+            return value.chars().allMatch(c -> c >= '!' && c <= '~');
         }
     }
 }

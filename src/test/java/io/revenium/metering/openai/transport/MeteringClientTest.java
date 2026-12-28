@@ -2,6 +2,8 @@ package io.revenium.metering.openai.transport;
 
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import com.github.tomakehurst.wiremock.junit5.WireMockTest;
+import io.revenium.metering.openai.CapturedLog;
+import io.revenium.metering.openai.MalformedKey;
 import io.revenium.metering.openai.config.ReveniumConfig;
 import io.revenium.metering.openai.model.MeteringEvent;
 import org.junit.jupiter.api.AfterEach;
@@ -258,5 +260,23 @@ class MeteringClientTest {
         // Wait briefly and verify WireMock only received the first request
         Thread.sleep(300);
         verify(1, postRequestedFor(urlEqualTo("/meter/v2/ai/completions")));
+    }
+
+    @Test
+    void send_withAMalformedKey_postsNothing_andWarnsOnceWithoutRepeatingIt(WireMockRuntimeInfo wm) {
+        String logged = CapturedLog.during(() -> {
+            ReveniumConfig config = ReveniumConfig.builder()
+                    .apiKey(MalformedKey.with('\n'))
+                    .baseUrl("http://localhost:" + wm.getHttpPort())
+                    .build();
+            try (MeteringClient malformedKeyClient = new MeteringClient(config)) {
+                malformedKeyClient.send(buildTestEvent());
+                malformedKeyClient.send(buildTestEvent());
+            }
+        });
+
+        verify(0, postRequestedFor(urlEqualTo("/meter/v2/ai/completions")));
+        assertThat(CapturedLog.warningsIn(logged)).isEqualTo(1);
+        assertThat(MalformedKey.partsFoundIn(logged)).isEmpty();
     }
 }

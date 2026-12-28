@@ -1,10 +1,16 @@
 package io.revenium.metering.openai.config;
 
+import io.revenium.metering.openai.CapturedLog;
+import io.revenium.metering.openai.MalformedKey;
 import org.assertj.core.api.Assumptions;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.lang.reflect.Modifier;
 import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -65,5 +71,50 @@ class ReveniumConfigTest {
                 .apiKey("explicit")
                 .build();
         assertThat(config.apiKey()).isEqualTo("explicit");
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0x00, 0x09, 0x0A, 0x0D, 0x20, 0x7F, 0xE9, 0xFF, 0x2019})
+    void build_dropsAKeyNoHeaderCanCarry_andWarnsOnceWithoutRepeatingIt(int character) {
+        assertDroppedWithOneWarning(MalformedKey.with(character));
+    }
+
+    @Test
+    void build_trimsWhiteSpaceAroundTheKey() {
+        ReveniumConfig config = ReveniumConfig.builder()
+                .apiKey("\u00A0 " + MalformedKey.plain() + "\u00A0\n")
+                .build();
+
+        assertThat(config.apiKey().equals(MalformedKey.plain())).isTrue();
+    }
+
+    @Test
+    void build_acceptsEveryVisibleAsciiCharacter() {
+        int[] charactersWhoseKeyIsNotKept = IntStream.rangeClosed('!', '~')
+                .filter(character -> !isKeptAsConfigured("fake" + (char) character + "key"))
+                .toArray();
+
+        assertThat(charactersWhoseKeyIsNotKept).isEmpty();
+    }
+
+    private static boolean isKeptAsConfigured(String key) {
+        return ReveniumConfig.builder().apiKey(key).build().apiKey().equals(key);
+    }
+
+    @Test
+    void build_dropsABlankKey_andWarnsOnce() {
+        assertDroppedWithOneWarning(" \u00A0\n");
+    }
+
+    private static void assertDroppedWithOneWarning(String configuredKey) {
+        AtomicReference<ReveniumConfig> built = new AtomicReference<>();
+
+        String logged = CapturedLog.during(
+                () -> built.set(ReveniumConfig.builder().apiKey(configuredKey).build()));
+
+        assertThat(built.get().apiKey().isEmpty()).isTrue();
+        assertThat(CapturedLog.warningsIn(logged)).isEqualTo(1);
+        assertThat(MalformedKey.partsFoundIn(logged)).isEmpty();
+        assertThat(logged).contains("usage is not being recorded");
     }
 }
