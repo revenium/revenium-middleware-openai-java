@@ -131,11 +131,15 @@ class PromptCacheMeteringTest {
 
     @ParameterizedTest
     @EnumSource(value = Call.class, names = {"RESPONSES", "RESPONSES_STREAMED", "RESPONSES_ASYNC", "RESPONSES_ASYNC_STREAMED"})
-    void recordsATwelveHourPartOfZero(Call call) throws Exception {
-        String details = "\"cached_tokens\":0,\"cache_write_tokens\":1500,"
-                + "\"cache_write_tokens_details\":{\"ttl_12h_tokens\":0}";
-        assertThat(record(call, details)).isEqualTo(expected(call, 500,
-                "\"cacheCreationTokenCount\":1500,\"cacheCreation12hTokenCount\":0,\"cacheReadTokenCount\":0,"));
+    void recordsATwelveHourPartOfZeroAndOfTheWholeWrite(Call call) throws Exception {
+        for (String share : List.of("0", "1500")) {
+            String details = "\"cached_tokens\":0,\"cache_write_tokens\":1500,"
+                    + "\"cache_write_tokens_details\":{\"ttl_12h_tokens\":" + share + "}";
+            assertThat(record(call, details))
+                    .as(share)
+                    .isEqualTo(expected(call, 500, "\"cacheCreationTokenCount\":1500,"
+                            + "\"cacheCreation12hTokenCount\":" + share + ",\"cacheReadTokenCount\":0,"));
+        }
     }
 
     @ParameterizedTest
