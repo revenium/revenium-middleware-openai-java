@@ -19,9 +19,9 @@ import org.slf4j.LoggerFactory;
  * {@link ResponseUsageExtractor}, and the four streaming wrappers) route through here.
  *
  * <p><b>Cache writes are taken out of the input count, cache reads are not.</b> OpenAI counts both
- * inside {@code prompt_tokens} / {@code input_tokens}. The backend takes the reads out itself,
- * so subtracting them here too would under-charge the customer. It does not take the writes out,
- * so leaving them in would charge each written token twice.
+ * inside {@code prompt_tokens} / {@code input_tokens}. For OpenAI models the backend takes the reads
+ * out itself, so subtracting them here too would under-charge the customer. It does not take the
+ * writes out, so leaving them in would charge each written token twice.
  *
  * <p>Accessor shapes differ between the two APIs and are handled explicitly rather than papered
  * over:
