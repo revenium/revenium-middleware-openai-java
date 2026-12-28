@@ -1,0 +1,59 @@
+package io.revenium.metering.openai;
+
+import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
+import com.github.tomakehurst.wiremock.junit5.WireMockTest;
+import com.openai.client.OpenAIClient;
+import com.openai.client.okhttp.OpenAIOkHttpClient;
+import com.openai.models.chat.completions.ChatCompletion;
+import com.openai.models.chat.completions.ChatCompletionCreateParams;
+import io.revenium.metering.openai.config.ReveniumConfig;
+import org.junit.jupiter.api.Test;
+
+import java.util.concurrent.atomic.AtomicReference;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
+import static com.github.tomakehurst.wiremock.client.WireMock.verify;
+import static org.assertj.core.api.Assertions.assertThat;
+
+@WireMockTest
+class MalformedKeyCallTest {
+
+    private static final String COMPLETION =
+            "{\"id\":\"chatcmpl-1\",\"object\":\"chat.completion\",\"created\":0,\"model\":\"gpt-4o\","
+            + "\"choices\":[{\"index\":0,\"finish_reason\":\"stop\",\"logprobs\":null,"
+            + "\"message\":{\"role\":\"assistant\",\"content\":\"hello\",\"refusal\":null}}],"
+            + "\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1,\"total_tokens\":2}}";
+
+    @Test
+    void chatCompletion_withAMalformedKey_completes_unmetered(WireMockRuntimeInfo wm) {
+        stubFor(post(urlEqualTo("/openai/chat/completions")).willReturn(okJson(COMPLETION)));
+        OpenAIClient openai = OpenAIOkHttpClient.builder()
+                .apiKey("openai-test-key")
+                .baseUrl(wm.getHttpBaseUrl() + "/openai")
+                .build();
+        AtomicReference<ChatCompletion> completion = new AtomicReference<>();
+
+        String logged = CapturedLog.during(() -> {
+            ReveniumConfig config = ReveniumConfig.builder()
+                    .apiKey(MalformedKey.with('\n'))
+                    .baseUrl(wm.getHttpBaseUrl())
+                    .build();
+            try (ReveniumInstrumentedClient client = ReveniumOpenAIMiddleware.wrap(openai, config)) {
+                completion.set(client.chatCompletions().create(ChatCompletionCreateParams.builder()
+                        .model("gpt-4o")
+                        .addUserMessage("hi")
+                        .build()));
+            }
+        });
+
+        assertThat(completion.get().choices().get(0).message().content()).contains("hello");
+        verify(0, anyRequestedFor(urlPathMatching("/meter/.*")));
+        assertThat(CapturedLog.warningsIn(logged)).isEqualTo(1);
+        assertThat(MalformedKey.partsFoundIn(logged)).isEmpty();
+    }
+}
