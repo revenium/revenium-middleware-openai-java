@@ -10,11 +10,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.lang.reflect.Modifier;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ReveniumConfigTest {
@@ -92,12 +90,15 @@ class ReveniumConfigTest {
 
     @Test
     void build_acceptsEveryVisibleAsciiCharacter() {
-        String visibleAscii = IntStream.rangeClosed('!', '~')
-                .mapToObj(c -> String.valueOf((char) c))
-                .collect(Collectors.joining());
+        int[] charactersWhoseKeyIsNotKept = IntStream.rangeClosed('!', '~')
+                .filter(character -> !isKeptAsConfigured("fake" + (char) character + "key"))
+                .toArray();
 
-        assertThatCode(() -> ReveniumConfig.builder().apiKey(visibleAscii).build())
-                .doesNotThrowAnyException();
+        assertThat(charactersWhoseKeyIsNotKept).isEmpty();
+    }
+
+    private static boolean isKeptAsConfigured(String key) {
+        return ReveniumConfig.builder().apiKey(key).build().apiKey().equals(key);
     }
 
     @Test
