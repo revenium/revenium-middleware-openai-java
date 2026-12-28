@@ -149,7 +149,6 @@ class ResponseUsageExtractorTest {
         // Assert: builder-level
         assertThat(event.getCacheReadTokenCount()).isEqualTo(30L);
         assertThat(event.getReasoningTokenCount()).isEqualTo(8L);
-        // Cache-creation has no OpenAI equivalent — must stay null (see UsageDetailsExtractor)
         assertThat(event.getCacheCreationTokenCount()).isNull();
 
         // Assert: serialization-level — @JsonInclude(NON_NULL) silently drops null fields, so a

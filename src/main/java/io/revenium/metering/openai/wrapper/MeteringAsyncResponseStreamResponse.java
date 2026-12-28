@@ -61,6 +61,7 @@ final class MeteringAsyncResponseStreamResponse implements AsyncStreamResponse<R
         Long[] inputTokens = {null};
         Long[] outputTokens = {null};
         Long[] totalTokens = {null};
+        Long[] cacheCreationTokens = {null};
         Long[] cacheReadTokens = {null};
         Long[] reasoningTokens = {null};
         long requestTimeCaptured = this.requestTime;
@@ -71,6 +72,7 @@ final class MeteringAsyncResponseStreamResponse implements AsyncStreamResponse<R
         final Long[] inputTokensRef = inputTokens;
         final Long[] outputTokensRef = outputTokens;
         final Long[] totalTokensRef = totalTokens;
+        final Long[] cacheCreationTokensRef = cacheCreationTokens;
         final Long[] cacheReadTokensRef = cacheReadTokens;
         final Long[] reasoningTokensRef = reasoningTokens;
 
@@ -96,13 +98,14 @@ final class MeteringAsyncResponseStreamResponse implements AsyncStreamResponse<R
                             modelRef[0] = response.model().asString();
                             response.status().ifPresent(s -> statusRef[0] = s.asString());
                             response.usage().ifPresent(u -> {
+                                // Kept if the token details are missing and the next call throws.
                                 inputTokensRef[0] = u.inputTokens();
                                 outputTokensRef[0] = u.outputTokens();
                                 totalTokensRef[0] = u.totalTokens();
 
-                                // Cache-read and reasoning tokens — see UsageDetailsExtractor for
-                                // why cache-creation is never populated for OpenAI.
                                 UsageDetailsExtractor.UsageDetails usageDetails = UsageDetailsExtractor.from(u);
+                                inputTokensRef[0] = usageDetails.inputTokenCount();
+                                cacheCreationTokensRef[0] = usageDetails.cacheCreationTokenCount();
                                 cacheReadTokensRef[0] = usageDetails.cacheReadTokenCount();
                                 reasoningTokensRef[0] = usageDetails.reasoningTokenCount();
                             });
@@ -139,6 +142,7 @@ final class MeteringAsyncResponseStreamResponse implements AsyncStreamResponse<R
                             inputTokensRef[0],
                             outputTokensRef[0],
                             totalTokensRef[0],
+                            cacheCreationTokensRef[0],
                             cacheReadTokensRef[0],
                             reasoningTokensRef[0],
                             metadata,
@@ -172,6 +176,7 @@ final class MeteringAsyncResponseStreamResponse implements AsyncStreamResponse<R
             Long inputTokensVal,
             Long outputTokensVal,
             Long totalTokensVal,
+            Long cacheCreationTokensVal,
             Long cacheReadTokensVal,
             Long reasoningTokensVal,
             UsageMetadata metadataVal,
@@ -199,6 +204,7 @@ final class MeteringAsyncResponseStreamResponse implements AsyncStreamResponse<R
                     .inputTokenCount(inputTokensVal)
                     .outputTokenCount(outputTokensVal)
                     .totalTokenCount(totalTokensVal)
+                    .cacheCreationTokenCount(cacheCreationTokensVal)
                     .cacheReadTokenCount(cacheReadTokensVal)
                     .reasoningTokenCount(reasoningTokensVal)
                     .stopReason(stopReason)
