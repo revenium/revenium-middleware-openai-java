@@ -72,9 +72,7 @@ public final class ReveniumOpenAIMiddleware {
      *
      * @param client the {@link OpenAIClient} to instrument; must not be null
      * @return a {@link ReveniumInstrumentedClient} wrapping the provided client
-     * @throws IllegalStateException if {@code REVENIUM_METERING_API_KEY} is not set or is blank, or
-     *         if it contains a character that an HTTP header cannot safely carry; the message does
-     *         not contain the key
+     * @throws IllegalStateException if {@code REVENIUM_METERING_API_KEY} is not set
      */
     public static ReveniumInstrumentedClient wrap(OpenAIClient client) {
         return wrap(client, ReveniumConfig.builder().build());

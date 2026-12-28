@@ -77,10 +77,14 @@ public final class MeteringClient implements AutoCloseable {
      * <p>Returns immediately — the actual HTTP POST runs on the dedicated metering executor.
      * If the executor queue is full, the event is silently discarded (logged at DEBUG).
      * If the executor has been shut down, the event is silently ignored.
+     * Without a sendable API key nothing is sent.
      *
      * @param event the metering event to send; must not be null
      */
     public void send(MeteringEvent event) {
+        if (config.apiKey().isEmpty()) {
+            return;
+        }
         CompletableFuture.runAsync(() -> doPost(event), executor)
                 .exceptionally(ex -> {
                     log.warn("Metering failed: {} for model {}", ex.getMessage(), event.getModel());
