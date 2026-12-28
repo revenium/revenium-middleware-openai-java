@@ -17,7 +17,7 @@ Transparent metering middleware for the [OpenAI Java SDK](https://github.com/ope
 ## Requirements
 
 - Java 11+
-- OpenAI Java SDK 4.x or 5.x (`com.openai:openai-java`), tested on 4.0.0, 4.20.0, 4.119.0, 5.0.0 and 5.12.1
+- OpenAI Java SDK 4.x, or 5.x with a release of this library newer than 0.1.6 (`com.openai:openai-java`), tested on 4.0.0, 4.20.0, 4.119.0, 5.0.0 and 5.12.1
   - The examples below use the 4.x getters. On 5.x, required getters return `Optional`: use `choicesOrThrow()`, `messageOrThrow()` and `deltaOrThrow()` instead of `choices()`, `message()` and `delta()`.
   - On 5.x, delete a stored response with `client.unwrap().responses().delete(...)` or `client.responsesAsync().delete(...)`. The sync `client.responses().delete(...)` throws an error on 5.x before it sends the request.
 

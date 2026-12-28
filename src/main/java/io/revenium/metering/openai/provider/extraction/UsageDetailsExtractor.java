@@ -32,10 +32,8 @@ import static io.revenium.metering.openai.provider.extraction.SdkFields.required
  *       are themselves {@code Optional} — the nested detail object may be entirely absent — and
  *       their {@code cachedTokens()} / {@code reasoningTokens()} fields are {@code Optional<Long>}.</li>
  *   <li>{@link ResponseUsage#inputTokensDetails()} / {@link ResponseUsage#outputTokensDetails()}
- *       are non-{@code Optional} (always present once the parent {@code ResponseUsage} is
- *       present), and their {@code cachedTokens()} / {@code reasoningTokens()} fields are
- *       primitive {@code long} (always present, defaulting to 0 when no cache/reasoning tokens
- *       were used).</li>
+ *       are required: {@code Optional} on openai-java 5.x, plain on 4.x. So are their
+ *       {@code cachedTokens()} / {@code reasoningTokens()} fields.</li>
  * </ul>
  * Both APIs otherwise use {@code cached_tokens} the same way — as a subset of the gross prompt /
  * input token count — so the same BACK-2412 backend normalization applies uniformly regardless
@@ -80,7 +78,7 @@ public final class UsageDetailsExtractor {
      * Extracts input, cache and reasoning token counts from a Responses API {@link ResponseUsage}.
      *
      * <p>Unlike {@link #from(CompletionUsage)}, the nested detail objects, {@code cachedTokens()} and
-     * {@code reasoningTokens()} are never {@code Optional} on this type.
+     * {@code reasoningTokens()} are required on this type.
      *
      * @param usage the SDK ResponseUsage (never null)
      * @return the extracted token counts, never null

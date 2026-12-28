@@ -6,7 +6,7 @@ import org.slf4j.LoggerFactory;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Says once that the installed openai-java lacks something this library was compiled against.
+ * Says once that a class or method this library was compiled against is missing.
  */
 final class IncompatibleSdkLog {
 
@@ -19,8 +19,8 @@ final class IncompatibleSdkLog {
     void warnOnce(LinkageError error) {
         if (warned.compareAndSet(false, true)) {
             log.warn("Revenium cannot record usage: a class or method this library needs is missing, usually because of "
-                    + "the installed openai-java version. OpenAI calls still work, but some or all of them are not "
-                    + "recorded. This line is logged once. Cause: {}", error.toString());
+                    + "the installed openai-java version. Metered OpenAI calls still return their answers, but some "
+                    + "or all usage records are missing or incomplete. This line is logged once. Cause: {}", error.toString());
         }
     }
 }

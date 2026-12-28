@@ -14,10 +14,10 @@ public final class SdkFields {
     }
 
     /**
-     * @throws IllegalStateException if the reply left the property out, sent null, or sent another type
+     * @throws IllegalStateException if the property is missing, null or of another type
      */
     public static <T> T required(JsonField<T> field) {
         return field.asKnown().orElseThrow(
-                () -> new IllegalStateException("OpenAI's reply lacks a required property or has an unexpected type in it"));
+                () -> new IllegalStateException("A required OpenAI property is missing or has an unexpected type"));
     }
 }

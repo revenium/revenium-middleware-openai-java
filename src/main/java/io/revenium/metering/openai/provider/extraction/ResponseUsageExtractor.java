@@ -26,7 +26,7 @@ import static io.revenium.metering.openai.provider.extraction.SdkFields.required
  * <ol>
  *   <li>{@code ResponseUsage} uses {@code inputTokens}/{@code outputTokens} (not
  *       {@code promptTokens}/{@code completionTokens} like {@code CompletionUsage}).</li>
- *   <li>{@code Response.model()} returns {@code ResponsesModel} (a union type) — use
+ *   <li>The model is a {@code ResponsesModel} (a union type); use
  *       {@code .asString()} for a plain string model name.</li>
  *   <li>{@code ResponseStatus} replaces {@code finishReason} — values are "completed",
  *       "failed", "incomplete", "cancelled", etc. Mapped via {@link #mapResponseStatus(String)},
