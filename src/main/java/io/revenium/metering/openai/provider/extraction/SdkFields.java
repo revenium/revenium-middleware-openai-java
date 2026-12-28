@@ -14,7 +14,7 @@ public final class SdkFields {
     }
 
     /**
-     * @throws IllegalStateException if the property is missing, null or of another type
+     * @throws IllegalStateException if the property is missing or null, or openai-java could not read it as a {@code T}
      */
     public static <T> T required(JsonField<T> field) {
         return field.asKnown().orElseThrow(
