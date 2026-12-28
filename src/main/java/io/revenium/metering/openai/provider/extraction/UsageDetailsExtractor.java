@@ -18,10 +18,10 @@ import org.slf4j.LoggerFactory;
  * metering paths in this middleware ({@link ChatCompletionUsageExtractor},
  * {@link ResponseUsageExtractor}, and the four streaming wrappers) route through here.
  *
- * <p><b>Cache writes are taken out of the input count, cache reads are not.</b> OpenAI counts both
- * inside {@code prompt_tokens} / {@code input_tokens}. For OpenAI models the backend takes the reads
- * out itself, so subtracting them here too would under-charge the customer. It does not take the
- * writes out, so leaving them in would charge each written token twice.
+ * <p><b>Cache writes that fit inside the input count are taken out of it, cache reads are not.</b>
+ * OpenAI counts both inside {@code prompt_tokens} / {@code input_tokens}. Taking the reads out is
+ * the backend's job, so subtracting them here too could under-charge the customer. The backend does
+ * not take the writes out, so leaving them in would charge each written token twice.
  *
  * <p>Accessor shapes differ between the two APIs and are handled explicitly rather than papered
  * over:
@@ -77,8 +77,8 @@ public final class UsageDetailsExtractor {
     /**
      * Extracts input, cache and reasoning token counts from a Responses API {@link ResponseUsage}.
      *
-     * <p>Unlike {@link #from(CompletionUsage)}, the nested detail objects and their fields are
-     * never {@code Optional} on this type — they are read directly and autoboxed.
+     * <p>Unlike {@link #from(CompletionUsage)}, the nested detail objects, {@code cachedTokens()} and
+     * {@code reasoningTokens()} are never {@code Optional} on this type.
      *
      * @param usage the SDK ResponseUsage (never null)
      * @return the extracted token counts, never null
@@ -96,7 +96,7 @@ public final class UsageDetailsExtractor {
      * Reads the cache write from the raw JSON because openai-java has a typed accessor for it only
      * from 4.42.0 on, and this library also runs on older 4.x versions.
      *
-     * @return the written tokens, or null when none are reported
+     * @return the written tokens, or null when no count above 0 can be read
      */
     private static Long cacheWriteTokens(Object inputDetails) {
         try {
