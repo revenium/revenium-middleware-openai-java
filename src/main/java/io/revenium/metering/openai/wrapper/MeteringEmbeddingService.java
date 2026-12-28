@@ -79,6 +79,8 @@ public final class MeteringEmbeddingService implements EmbeddingService {
             meteringClient.send(event);
         } catch (Exception e) {
             log.warn("Metering failed for embedding create: {}", e.getMessage());
+        } catch (LinkageError e) {
+            IncompatibleSdkLog.SHARED.warnOnce(e);
         }
         return response;
     }
@@ -100,6 +102,8 @@ public final class MeteringEmbeddingService implements EmbeddingService {
             meteringClient.send(event);
         } catch (Exception e) {
             log.warn("Metering failed for embedding create: {}", e.getMessage());
+        } catch (LinkageError e) {
+            IncompatibleSdkLog.SHARED.warnOnce(e);
         }
         return response;
     }

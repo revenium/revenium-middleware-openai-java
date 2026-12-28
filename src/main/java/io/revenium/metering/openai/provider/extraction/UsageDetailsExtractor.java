@@ -6,6 +6,8 @@ import com.openai.models.responses.ResponseUsage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import static io.revenium.metering.openai.provider.extraction.SdkFields.required;
+
 /**
  * Extracts input, cache and reasoning token counts from OpenAI SDK usage objects.
  *
@@ -70,7 +72,7 @@ public final class UsageDetailsExtractor {
                 .flatMap(CompletionUsage.CompletionTokensDetails::reasoningTokens)
                 .orElse(null);
         return new UsageDetails(
-                inputWithoutCacheWrite(usage.promptTokens(), cacheWriteTokens),
+                inputWithoutCacheWrite(required(usage._promptTokens()), cacheWriteTokens),
                 cacheWriteTokens, cacheReadTokens, reasoningTokens);
     }
 
@@ -84,11 +86,12 @@ public final class UsageDetailsExtractor {
      * @return the extracted token counts, never null
      */
     public static UsageDetails from(ResponseUsage usage) {
-        Long cacheReadTokens = usage.inputTokensDetails().cachedTokens();
-        Long cacheWriteTokens = cacheWriteTokens(usage.inputTokensDetails());
-        Long reasoningTokens = usage.outputTokensDetails().reasoningTokens();
+        ResponseUsage.InputTokensDetails inputDetails = required(usage._inputTokensDetails());
+        Long cacheReadTokens = required(inputDetails._cachedTokens());
+        Long cacheWriteTokens = cacheWriteTokens(inputDetails);
+        Long reasoningTokens = required(required(usage._outputTokensDetails())._reasoningTokens());
         return new UsageDetails(
-                inputWithoutCacheWrite(usage.inputTokens(), cacheWriteTokens),
+                inputWithoutCacheWrite(required(usage._inputTokens()), cacheWriteTokens),
                 cacheWriteTokens, cacheReadTokens, reasoningTokens);
     }
 

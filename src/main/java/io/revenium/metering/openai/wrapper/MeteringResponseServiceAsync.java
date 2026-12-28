@@ -79,6 +79,8 @@ public final class MeteringResponseServiceAsync implements ResponseServiceAsync 
                 meteringClient.send(event);
             } catch (Exception e) {
                 log.warn("Metering failed for async response create: {}", e.getMessage());
+            } catch (LinkageError e) {
+                IncompatibleSdkLog.SHARED.warnOnce(e);
             }
         });
     }
@@ -100,6 +102,8 @@ public final class MeteringResponseServiceAsync implements ResponseServiceAsync 
                 meteringClient.send(event);
             } catch (Exception e) {
                 log.warn("Metering failed for async response create: {}", e.getMessage());
+            } catch (LinkageError e) {
+                IncompatibleSdkLog.SHARED.warnOnce(e);
             }
         });
     }

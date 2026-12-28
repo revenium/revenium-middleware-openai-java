@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonAutoDetect;
 import com.fasterxml.jackson.annotation.PropertyAccessor;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.openai.core.JsonField;
 import com.openai.core.http.StreamResponse;
 import com.openai.models.responses.Response;
 import com.openai.models.responses.ResponseCompletedEvent;
@@ -120,7 +121,7 @@ class MeteringResponseStreamResponseTest {
      */
     private ResponseStreamEvent mockDeltaEvent(String deltaText) {
         ResponseTextDeltaEvent deltaEvent = mock(ResponseTextDeltaEvent.class);
-        lenient().when(deltaEvent.delta()).thenReturn(deltaText);
+        lenient().when(deltaEvent._delta()).thenReturn(JsonField.of(deltaText));
 
         ResponseStreamEvent event = mock(ResponseStreamEvent.class);
         lenient().when(event.isOutputTextDelta()).thenReturn(true);
@@ -142,10 +143,10 @@ class MeteringResponseStreamResponseTest {
                 mock(com.openai.models.ResponsesModel.class);
         lenient().when(responsesModel.asString()).thenReturn(model);
         Response response = mock(Response.class);
-        lenient().when(response.model()).thenReturn(responsesModel);
+        lenient().when(response._model()).thenReturn(JsonField.of(responsesModel));
 
         ResponseCreatedEvent createdEvent = mock(ResponseCreatedEvent.class);
-        lenient().when(createdEvent.response()).thenReturn(response);
+        lenient().when(createdEvent._response()).thenReturn(JsonField.of(response));
 
         ResponseStreamEvent event = mock(ResponseStreamEvent.class);
         lenient().when(event.isOutputTextDelta()).thenReturn(false);
@@ -164,7 +165,7 @@ class MeteringResponseStreamResponseTest {
         Response response = buildResponse(model, usage, status);
 
         ResponseCompletedEvent completedEvent = mock(ResponseCompletedEvent.class);
-        lenient().when(completedEvent.response()).thenReturn(response);
+        lenient().when(completedEvent._response()).thenReturn(JsonField.of(response));
 
         ResponseStreamEvent event = mock(ResponseStreamEvent.class);
         lenient().when(event.isOutputTextDelta()).thenReturn(false);

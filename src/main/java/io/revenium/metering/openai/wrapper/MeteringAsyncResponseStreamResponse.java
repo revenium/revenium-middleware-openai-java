@@ -18,6 +18,8 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 
+import static io.revenium.metering.openai.provider.extraction.SdkFields.required;
+
 /**
  * An {@link AsyncStreamResponse} wrapper that intercepts subscriber callbacks to observe
  * {@link ResponseStreamEvent} events and fires a Revenium metering event on stream completion.
@@ -82,7 +84,7 @@ final class MeteringAsyncResponseStreamResponse implements AsyncStreamResponse<R
                 try {
                     if (event.isOutputTextDelta()) {
                         event.outputTextDelta().ifPresent(deltaEvent -> {
-                            String text = deltaEvent.delta();
+                            String text = required(deltaEvent._delta());
                             if (firstTokenTimeRef[0] < 0 && text != null && !text.isEmpty()) {
                                 firstTokenTimeRef[0] = System.currentTimeMillis();
                             }
@@ -90,18 +92,18 @@ final class MeteringAsyncResponseStreamResponse implements AsyncStreamResponse<R
                     }
                     if (event.isCreated() && modelRef[0] == null) {
                         event.created().ifPresent(createdEvent ->
-                                modelRef[0] = createdEvent.response().model().asString());
+                                modelRef[0] = required(required(createdEvent._response())._model()).asString());
                     }
                     if (event.isCompleted()) {
                         event.completed().ifPresent(completedEvent -> {
-                            Response response = completedEvent.response();
-                            modelRef[0] = response.model().asString();
+                            Response response = required(completedEvent._response());
+                            modelRef[0] = required(response._model()).asString();
                             response.status().ifPresent(s -> statusRef[0] = s.asString());
                             response.usage().ifPresent(u -> {
                                 // Kept if the token details are missing and the next call throws.
-                                inputTokensRef[0] = u.inputTokens();
-                                outputTokensRef[0] = u.outputTokens();
-                                totalTokensRef[0] = u.totalTokens();
+                                inputTokensRef[0] = required(u._inputTokens());
+                                outputTokensRef[0] = required(u._outputTokens());
+                                totalTokensRef[0] = required(u._totalTokens());
 
                                 UsageDetailsExtractor.UsageDetails usageDetails = UsageDetailsExtractor.from(u);
                                 inputTokensRef[0] = usageDetails.inputTokenCount();
@@ -115,18 +117,22 @@ final class MeteringAsyncResponseStreamResponse implements AsyncStreamResponse<R
                         statusRef[0] = "failed";
                         if (modelRef[0] == null) {
                             event.failed().ifPresent(failedEvent ->
-                                    modelRef[0] = failedEvent.response().model().asString());
+                                    modelRef[0] = required(required(failedEvent._response())._model()).asString());
                         }
                     }
                     if (event.isIncomplete()) {
                         statusRef[0] = "incomplete";
                         if (modelRef[0] == null) {
                             event.incomplete().ifPresent(incompleteEvent ->
-                                    modelRef[0] = incompleteEvent.response().model().asString());
+                                    modelRef[0] = required(required(incompleteEvent._response())._model()).asString());
                         }
                     }
                 } catch (Exception ignored) {
                     // Event observation errors must not affect delivery — RESIL-01
+                } catch (LinkageError e) {
+                    IncompatibleSdkLog.SHARED.warnOnce(e);
+                    // The stored input count may still include cache writes, so send no record.
+                    modelRef[0] = null;
                 }
                 userHandler.onNext(event);
             }
@@ -230,6 +236,8 @@ final class MeteringAsyncResponseStreamResponse implements AsyncStreamResponse<R
             meteringClient.send(builder.build());
         } catch (Exception e) {
             log.warn("Metering failed for async streaming response create: {}", e.getMessage());
+        } catch (LinkageError e) {
+            IncompatibleSdkLog.SHARED.warnOnce(e);
         }
     }
 

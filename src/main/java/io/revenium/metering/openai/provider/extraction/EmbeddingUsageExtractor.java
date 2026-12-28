@@ -8,6 +8,8 @@ import io.revenium.metering.openai.provider.Provider;
 
 import java.util.Locale;
 
+import static io.revenium.metering.openai.provider.extraction.SdkFields.required;
+
 /**
  * Extracts a {@link MeteringEvent} from an OpenAI SDK {@link CreateEmbeddingResponse}.
  *
@@ -52,13 +54,13 @@ public final class EmbeddingUsageExtractor {
             long responseTime) {
 
         // Usage is required for embeddings — direct access, not Optional
-        CreateEmbeddingResponse.Usage usage = response.usage();
-        Long inputTokens = usage.promptTokens();  // long → Long autobox
-        Long totalTokens = usage.totalTokens();   // long → Long autobox
+        CreateEmbeddingResponse.Usage usage = required(response._usage());
+        Long inputTokens = required(usage._promptTokens());
+        Long totalTokens = required(usage._totalTokens());
         // No outputTokenCount — embeddings have no completion tokens
 
         // Model resolution — Azure deployment names → canonical model names
-        String resolvedModel = response.model();
+        String resolvedModel = required(response._model());
         if (provider == Provider.AZURE) {
             resolvedModel = AzureModelResolver.resolve(resolvedModel);
         }

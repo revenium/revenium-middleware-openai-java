@@ -83,6 +83,8 @@ public final class MeteringEmbeddingServiceAsync implements EmbeddingServiceAsyn
                     meteringClient.send(event);
                 } catch (Exception e) {
                     log.warn("Metering failed for async embedding create: {}", e.getMessage());
+                } catch (LinkageError e) {
+                    IncompatibleSdkLog.SHARED.warnOnce(e);
                 }
             }
         });
@@ -107,6 +109,8 @@ public final class MeteringEmbeddingServiceAsync implements EmbeddingServiceAsyn
                     meteringClient.send(event);
                 } catch (Exception e) {
                     log.warn("Metering failed for async embedding create: {}", e.getMessage());
+                } catch (LinkageError e) {
+                    IncompatibleSdkLog.SHARED.warnOnce(e);
                 }
             }
         });

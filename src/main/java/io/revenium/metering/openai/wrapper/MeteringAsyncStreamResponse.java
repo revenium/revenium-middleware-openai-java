@@ -13,10 +13,13 @@ import io.revenium.metering.openai.transport.MeteringClient;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+
+import static io.revenium.metering.openai.provider.extraction.SdkFields.required;
 
 /**
  * An {@link AsyncStreamResponse} wrapper that intercepts subscriber callbacks to observe
@@ -114,22 +117,24 @@ final class MeteringAsyncStreamResponse implements AsyncStreamResponse<ChatCompl
             public void onNext(ChatCompletionChunk chunk) {
                 try {
                     // Capture model from first non-null/non-empty chunk
-                    if (modelRef[0] == null && chunk.model() != null && !chunk.model().isEmpty()) {
-                        modelRef[0] = chunk.model();
+                    if (modelRef[0] == null && !required(chunk._model()).isEmpty()) {
+                        modelRef[0] = required(chunk._model());
                     }
+
+                    List<ChatCompletionChunk.Choice> choices = required(chunk._choices());
 
                     // Capture time-to-first-token from first chunk with non-empty content (CHAT-04)
                     if (firstTokenTimeRef[0] < 0
-                            && !chunk.choices().isEmpty()
-                            && chunk.choices().get(0).delta().content().isPresent()
-                            && !chunk.choices().get(0).delta().content().get().isEmpty()) {
+                            && !choices.isEmpty()
+                            && required(choices.get(0)._delta()).content().isPresent()
+                            && !required(choices.get(0)._delta()).content().get().isEmpty()) {
                         firstTokenTimeRef[0] = System.currentTimeMillis();
                     }
 
                     // Capture finish reason from final choice chunk
-                    if (!chunk.choices().isEmpty()
-                            && chunk.choices().get(0).finishReason().isPresent()) {
-                        finishReasonRef[0] = chunk.choices().get(0).finishReason().get().asString();
+                    if (!choices.isEmpty()
+                            && choices.get(0).finishReason().isPresent()) {
+                        finishReasonRef[0] = choices.get(0).finishReason().get().asString();
                     }
 
                     // Capture usage from final chunk (requires stream_options.include_usage=true)
@@ -138,6 +143,8 @@ final class MeteringAsyncStreamResponse implements AsyncStreamResponse<ChatCompl
                     }
                 } catch (Exception ignored) {
                     // Chunk observation errors must not affect delivery — RESIL-01
+                } catch (LinkageError e) {
+                    IncompatibleSdkLog.SHARED.warnOnce(e);
                 }
                 // ALWAYS pass through to user — RESIL-01
                 userHandler.onNext(chunk);
@@ -224,8 +231,8 @@ final class MeteringAsyncStreamResponse implements AsyncStreamResponse<ChatCompl
             Long cacheReadTokens = null;
             Long reasoningTokens = null;
             if (usageVal != null) {
-                outputTokens = usageVal.completionTokens();
-                totalTokens = usageVal.totalTokens();
+                outputTokens = required(usageVal._completionTokens());
+                totalTokens = required(usageVal._totalTokens());
 
                 UsageDetailsExtractor.UsageDetails usageDetails = UsageDetailsExtractor.from(usageVal);
                 inputTokens = usageDetails.inputTokenCount();
@@ -286,6 +293,8 @@ final class MeteringAsyncStreamResponse implements AsyncStreamResponse<ChatCompl
 
         } catch (Exception e) {
             log.warn("Metering failed for async streaming chat create: {}", e.getMessage());
+        } catch (LinkageError e) {
+            IncompatibleSdkLog.SHARED.warnOnce(e);
         }
     }
 }

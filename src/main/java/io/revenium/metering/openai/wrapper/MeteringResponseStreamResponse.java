@@ -21,6 +21,8 @@ import java.util.Locale;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
+import static io.revenium.metering.openai.provider.extraction.SdkFields.required;
+
 /**
  * A {@link StreamResponse} wrapper that observes {@link ResponseStreamEvent} events via
  * {@link Stream#peek} and fires a Revenium metering event when the stream is closed.
@@ -131,7 +133,7 @@ final class MeteringResponseStreamResponse implements StreamResponse<ResponseStr
                 // TTFT: first ResponseTextDeltaEvent with non-empty delta (RESP-04)
                 if (event.isOutputTextDelta()) {
                     ResponseTextDeltaEvent deltaEvent = event.outputTextDelta().get();
-                    String text = deltaEvent.delta();
+                    String text = required(deltaEvent._delta());
                     if (firstTokenTime[0] < 0 && text != null && !text.isEmpty()) {
                         firstTokenTime[0] = System.currentTimeMillis();
                     }
@@ -140,19 +142,19 @@ final class MeteringResponseStreamResponse implements StreamResponse<ResponseStr
                 // Model from first ResponseCreatedEvent (early in stream, no usage yet)
                 if (event.isCreated() && model[0] == null) {
                     ResponseCreatedEvent createdEvent = event.created().get();
-                    model[0] = createdEvent.response().model().asString();
+                    model[0] = required(required(createdEvent._response())._model()).asString();
                 }
 
                 // Usage + model + status from ResponseCompletedEvent (terminal event with full Response)
                 if (event.isCompleted()) {
                     ResponseCompletedEvent completedEvent = event.completed().get();
-                    Response r = completedEvent.response();
-                    model[0] = r.model().asString(); // override with confirmed value
+                    Response r = required(completedEvent._response());
+                    model[0] = required(r._model()).asString(); // override with confirmed value
                     r.usage().ifPresent(u -> {
                         // Kept if the token details are missing and the next call throws.
-                        inputTokens[0] = u.inputTokens();
-                        outputTokens[0] = u.outputTokens();
-                        totalTokens[0] = u.totalTokens();
+                        inputTokens[0] = required(u._inputTokens());
+                        outputTokens[0] = required(u._outputTokens());
+                        totalTokens[0] = required(u._totalTokens());
 
                         UsageDetailsExtractor.UsageDetails usageDetails = UsageDetailsExtractor.from(u);
                         inputTokens[0] = usageDetails.inputTokenCount();
@@ -172,6 +174,10 @@ final class MeteringResponseStreamResponse implements StreamResponse<ResponseStr
                 }
             } catch (Exception e) {
                 log.debug("Error processing response stream event: {}", e.getMessage());
+            } catch (LinkageError e) {
+                IncompatibleSdkLog.SHARED.warnOnce(e);
+                // The stored input count may still include cache writes, so send no record.
+                model[0] = null;
             }
         });
     }
@@ -271,6 +277,8 @@ final class MeteringResponseStreamResponse implements StreamResponse<ResponseStr
 
         } catch (Exception e) {
             log.warn("Metering failed for streaming response create: {}", e.getMessage());
+        } catch (LinkageError e) {
+            IncompatibleSdkLog.SHARED.warnOnce(e);
         }
     }
 

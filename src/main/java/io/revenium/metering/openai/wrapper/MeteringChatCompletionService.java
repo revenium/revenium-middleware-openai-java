@@ -91,6 +91,8 @@ public final class MeteringChatCompletionService implements ChatCompletionServic
             meteringClient.send(event);
         } catch (Exception e) {
             log.warn("Metering failed for chat create: {}", e.getMessage());
+        } catch (LinkageError e) {
+            IncompatibleSdkLog.SHARED.warnOnce(e);
         }
         return response;
     }
@@ -109,6 +111,8 @@ public final class MeteringChatCompletionService implements ChatCompletionServic
             meteringClient.send(event);
         } catch (Exception e) {
             log.warn("Metering failed for chat create: {}", e.getMessage());
+        } catch (LinkageError e) {
+            IncompatibleSdkLog.SHARED.warnOnce(e);
         }
         return response;
     }
