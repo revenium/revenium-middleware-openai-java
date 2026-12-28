@@ -1,10 +1,13 @@
 package io.revenium.metering.openai.provider.extraction;
 
+import com.openai.core.ObjectMappers;
 import com.openai.models.completions.CompletionUsage;
 import com.openai.models.responses.ResponseUsage;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
- * Extracts cache-read and reasoning token counts from OpenAI SDK usage objects.
+ * Extracts input, cache and reasoning token counts from OpenAI SDK usage objects.
  *
  * <p>Centralizes the accessor-shape differences between the Chat Completions and Responses API
  * usage types so no call site reads {@code cachedTokens()} / {@code reasoningTokens()} directly.
@@ -15,18 +18,10 @@ import com.openai.models.responses.ResponseUsage;
  * metering paths in this middleware ({@link ChatCompletionUsageExtractor},
  * {@link ResponseUsageExtractor}, and the four streaming wrappers) route through here.
  *
- * <p><b>Cache-creation tokens are intentionally never populated.</b> OpenAI's API — both Chat
- * Completions and Responses — only reports cache <i>reads</i> ({@code cached_tokens}); there is
- * no cache-write/creation concept comparable to Anthropic's {@code cache_creation_input_tokens}.
- * {@code MeteringEvent.cacheCreationTokenCount} stays null on every path this class feeds — a
- * real API limitation, not an oversight (the same kind of deliberate exclusion documented on
- * {@link EmbeddingUsageExtractor}'s {@code outputTokenCount(0L)}).
- *
- * <p><b>Input-token semantics are untouched by this class.</b> {@code inputTokenCount} continues
- * to come from {@code promptTokens()} / {@code inputTokens()} gross, exactly as before this class
- * existed. OpenAI's {@code cached_tokens} is a <i>subset</i> of that gross count, not additive —
- * callers must not subtract it. That normalization is handled in exactly one place, backend-side
- * (BACK-2412); subtracting it here too would double-subtract and under-charge the customer.
+ * <p><b>Cache writes are taken out of the input count, cache reads are not.</b> OpenAI counts both
+ * inside {@code prompt_tokens} / {@code input_tokens}. The backend takes the reads out itself,
+ * so subtracting them here too would under-charge the customer. It does not take the writes out,
+ * so leaving them in would charge each written token twice.
  *
  * <p>Accessor shapes differ between the two APIs and are handled explicitly rather than papered
  * over:
@@ -48,53 +43,104 @@ import com.openai.models.responses.ResponseUsage;
  */
 public final class UsageDetailsExtractor {
 
+    private static final Logger log = LoggerFactory.getLogger(UsageDetailsExtractor.class);
+
     private UsageDetailsExtractor() {
         // Utility class — not instantiable
     }
 
     /**
-     * Extracts cache-read and reasoning token counts from a Chat Completions {@link CompletionUsage}.
+     * Extracts input, cache and reasoning token counts from a Chat Completions {@link CompletionUsage}.
      *
      * <p>Null-safe: if the nested detail object or field is absent, the corresponding
      * {@link UsageDetails} field is null (matches the null-safe convention used for the
      * top-level token counts elsewhere in this package).
      *
      * @param usage the SDK CompletionUsage (never null)
-     * @return the extracted cache/reasoning token counts, never null
+     * @return the extracted token counts, never null
      */
     public static UsageDetails from(CompletionUsage usage) {
         Long cacheReadTokens = usage.promptTokensDetails()
                 .flatMap(CompletionUsage.PromptTokensDetails::cachedTokens)
                 .orElse(null);
+        Long cacheWriteTokens = usage.promptTokensDetails()
+                .map(UsageDetailsExtractor::cacheWriteTokens)
+                .orElse(null);
         Long reasoningTokens = usage.completionTokensDetails()
                 .flatMap(CompletionUsage.CompletionTokensDetails::reasoningTokens)
                 .orElse(null);
-        return new UsageDetails(cacheReadTokens, reasoningTokens);
+        return new UsageDetails(
+                inputWithoutCacheWrite(usage.promptTokens(), cacheWriteTokens),
+                cacheWriteTokens, cacheReadTokens, reasoningTokens);
     }
 
     /**
-     * Extracts cache-read and reasoning token counts from a Responses API {@link ResponseUsage}.
+     * Extracts input, cache and reasoning token counts from a Responses API {@link ResponseUsage}.
      *
      * <p>Unlike {@link #from(CompletionUsage)}, the nested detail objects and their fields are
      * never {@code Optional} on this type — they are read directly and autoboxed.
      *
      * @param usage the SDK ResponseUsage (never null)
-     * @return the extracted cache/reasoning token counts, never null
+     * @return the extracted token counts, never null
      */
     public static UsageDetails from(ResponseUsage usage) {
         Long cacheReadTokens = usage.inputTokensDetails().cachedTokens();
+        Long cacheWriteTokens = cacheWriteTokens(usage.inputTokensDetails());
         Long reasoningTokens = usage.outputTokensDetails().reasoningTokens();
-        return new UsageDetails(cacheReadTokens, reasoningTokens);
+        return new UsageDetails(
+                inputWithoutCacheWrite(usage.inputTokens(), cacheWriteTokens),
+                cacheWriteTokens, cacheReadTokens, reasoningTokens);
     }
 
-    /** Immutable holder for the cache-read and reasoning token counts this helper extracts. */
+    /**
+     * Reads the cache write from the raw JSON because openai-java has a typed accessor for it only
+     * from 4.42.0 on, and this library also runs on older 4.x versions.
+     *
+     * @return the written tokens, or null when none are reported
+     */
+    private static Long cacheWriteTokens(Object inputDetails) {
+        try {
+            long tokens = ObjectMappers.jsonMapper().valueToTree(inputDetails).path("cache_write_tokens").asLong();
+            return tokens > 0 ? tokens : null;
+        } catch (Exception e) {
+            log.debug("Failed to read cache write tokens: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    private static long inputWithoutCacheWrite(long inputTokens, Long cacheWriteTokens) {
+        if (cacheWriteTokens == null) {
+            return inputTokens;
+        }
+        if (cacheWriteTokens > inputTokens) {
+            log.warn("OpenAI cache write tokens ({}) exceed input tokens ({}), metering input unchanged",
+                    cacheWriteTokens, inputTokens);
+            return inputTokens;
+        }
+        return inputTokens - cacheWriteTokens;
+    }
+
+    /** Immutable holder for the token counts this helper extracts. */
     public static final class UsageDetails {
+        private final long inputTokenCount;
+        private final Long cacheCreationTokenCount;
         private final Long cacheReadTokenCount;
         private final Long reasoningTokenCount;
 
-        UsageDetails(Long cacheReadTokenCount, Long reasoningTokenCount) {
+        UsageDetails(long inputTokenCount, Long cacheCreationTokenCount,
+                     Long cacheReadTokenCount, Long reasoningTokenCount) {
+            this.inputTokenCount = inputTokenCount;
+            this.cacheCreationTokenCount = cacheCreationTokenCount;
             this.cacheReadTokenCount = cacheReadTokenCount;
             this.reasoningTokenCount = reasoningTokenCount;
+        }
+
+        public long inputTokenCount() {
+            return inputTokenCount;
+        }
+
+        public Long cacheCreationTokenCount() {
+            return cacheCreationTokenCount;
         }
 
         public Long cacheReadTokenCount() {

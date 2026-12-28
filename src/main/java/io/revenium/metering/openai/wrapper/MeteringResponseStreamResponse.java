@@ -95,6 +95,7 @@ final class MeteringResponseStreamResponse implements StreamResponse<ResponseStr
         Long[] inputTokens = {null};
         Long[] outputTokens = {null};
         Long[] totalTokens = {null};
+        Long[] cacheCreationTokens = {null};
         Long[] cacheReadTokens = {null};
         Long[] reasoningTokens = {null};
         String[] statusStr = {null};
@@ -106,6 +107,7 @@ final class MeteringResponseStreamResponse implements StreamResponse<ResponseStr
         final Long[] inputTokensRef = inputTokens;
         final Long[] outputTokensRef = outputTokens;
         final Long[] totalTokensRef = totalTokens;
+        final Long[] cacheCreationTokensRef = cacheCreationTokens;
         final Long[] cacheReadTokensRef = cacheReadTokens;
         final Long[] reasoningTokensRef = reasoningTokens;
         final String[] statusStrRef = statusStr;
@@ -117,6 +119,7 @@ final class MeteringResponseStreamResponse implements StreamResponse<ResponseStr
                 inputTokensRef[0],
                 outputTokensRef[0],
                 totalTokensRef[0],
+                cacheCreationTokensRef[0],
                 cacheReadTokensRef[0],
                 reasoningTokensRef[0],
                 statusStrRef[0]);
@@ -146,13 +149,14 @@ final class MeteringResponseStreamResponse implements StreamResponse<ResponseStr
                     Response r = completedEvent.response();
                     model[0] = r.model().asString(); // override with confirmed value
                     r.usage().ifPresent(u -> {
+                        // Kept if the token details are missing and the next call throws.
                         inputTokens[0] = u.inputTokens();
                         outputTokens[0] = u.outputTokens();
                         totalTokens[0] = u.totalTokens();
 
-                        // Cache-read and reasoning tokens — see UsageDetailsExtractor for why
-                        // cache-creation is never populated for OpenAI.
                         UsageDetailsExtractor.UsageDetails usageDetails = UsageDetailsExtractor.from(u);
+                        inputTokens[0] = usageDetails.inputTokenCount();
+                        cacheCreationTokens[0] = usageDetails.cacheCreationTokenCount();
                         cacheReadTokens[0] = usageDetails.cacheReadTokenCount();
                         reasoningTokens[0] = usageDetails.reasoningTokenCount();
                     });
@@ -203,6 +207,7 @@ final class MeteringResponseStreamResponse implements StreamResponse<ResponseStr
             Long inputTokensVal,
             Long outputTokensVal,
             Long totalTokensVal,
+            Long cacheCreationTokensVal,
             Long cacheReadTokensVal,
             Long reasoningTokensVal,
             String statusStrVal) {
@@ -238,6 +243,7 @@ final class MeteringResponseStreamResponse implements StreamResponse<ResponseStr
                     .inputTokenCount(inputTokensVal)
                     .outputTokenCount(outputTokensVal)
                     .totalTokenCount(totalTokensVal)
+                    .cacheCreationTokenCount(cacheCreationTokensVal)
                     .cacheReadTokenCount(cacheReadTokensVal)
                     .reasoningTokenCount(reasoningTokensVal)
                     .stopReason(stopReason)

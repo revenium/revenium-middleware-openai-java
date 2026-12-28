@@ -25,9 +25,8 @@ import java.util.Optional;
  * <p>Stateless utility class — all fields are extracted from the response and caller-supplied
  * parameters. Usage fields ({@code promptTokens}, {@code completionTokens}, {@code totalTokens})
  * are null-safe: if the response contains no usage data (e.g., Ollama), token counts are null
- * and a DEBUG log is emitted (decisions D-07, D-08, D-09). Cache-read and reasoning token counts
- * are delegated to {@link UsageDetailsExtractor} — see that class for why cache-creation tokens
- * are never populated for OpenAI.
+ * and a DEBUG log is emitted (decisions D-07, D-08, D-09). Input, cache and reasoning token counts
+ * are delegated to {@link UsageDetailsExtractor}.
  *
  * <p>When provider is {@link Provider#AZURE}, the model name is resolved from Azure deployment
  * name to canonical OpenAI model name via {@link AzureModelResolver#resolve(String)}.
@@ -72,18 +71,18 @@ public final class ChatCompletionUsageExtractor {
         Long inputTokens = null;
         Long outputTokens = null;
         Long totalTokens = null;
+        Long cacheCreationTokens = null;
         Long cacheReadTokens = null;
         Long reasoningTokens = null;
 
         if (usageOpt.isPresent()) {
             CompletionUsage usage = usageOpt.get();
-            inputTokens = usage.promptTokens();       // long → Long autobox
             outputTokens = usage.completionTokens();  // long → Long autobox
             totalTokens = usage.totalTokens();        // long → Long autobox
 
-            // Cache-read and reasoning tokens — see UsageDetailsExtractor for why
-            // cache-creation is never populated for OpenAI.
             UsageDetailsExtractor.UsageDetails usageDetails = UsageDetailsExtractor.from(usage);
+            inputTokens = usageDetails.inputTokenCount();
+            cacheCreationTokens = usageDetails.cacheCreationTokenCount();
             cacheReadTokens = usageDetails.cacheReadTokenCount();
             reasoningTokens = usageDetails.reasoningTokenCount();
         } else {
@@ -112,6 +111,7 @@ public final class ChatCompletionUsageExtractor {
                 .inputTokenCount(inputTokens)
                 .outputTokenCount(outputTokens)
                 .totalTokenCount(totalTokens)
+                .cacheCreationTokenCount(cacheCreationTokens)
                 .cacheReadTokenCount(cacheReadTokens)
                 .reasoningTokenCount(reasoningTokens)
                 .stopReason(stopReason)

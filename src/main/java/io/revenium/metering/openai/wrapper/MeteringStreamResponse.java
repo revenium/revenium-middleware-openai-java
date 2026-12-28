@@ -189,16 +189,16 @@ final class MeteringStreamResponse implements StreamResponse<ChatCompletionChunk
             Long inputTokens = null;
             Long outputTokens = null;
             Long totalTokens = null;
+            Long cacheCreationTokens = null;
             Long cacheReadTokens = null;
             Long reasoningTokens = null;
             if (usageVal != null) {
-                inputTokens = usageVal.promptTokens();
                 outputTokens = usageVal.completionTokens();
                 totalTokens = usageVal.totalTokens();
 
-                // Cache-read and reasoning tokens — see UsageDetailsExtractor for why
-                // cache-creation is never populated for OpenAI.
                 UsageDetailsExtractor.UsageDetails usageDetails = UsageDetailsExtractor.from(usageVal);
+                inputTokens = usageDetails.inputTokenCount();
+                cacheCreationTokens = usageDetails.cacheCreationTokenCount();
                 cacheReadTokens = usageDetails.cacheReadTokenCount();
                 reasoningTokens = usageDetails.reasoningTokenCount();
             }
@@ -227,6 +227,7 @@ final class MeteringStreamResponse implements StreamResponse<ChatCompletionChunk
                     .inputTokenCount(inputTokens)
                     .outputTokenCount(outputTokens)
                     .totalTokenCount(totalTokens)
+                    .cacheCreationTokenCount(cacheCreationTokens)
                     .cacheReadTokenCount(cacheReadTokens)
                     .reasoningTokenCount(reasoningTokens)
                     .stopReason(stopReason)
