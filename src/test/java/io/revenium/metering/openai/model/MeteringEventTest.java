@@ -39,6 +39,7 @@ class MeteringEventTest {
                 .outputTokenCount(200L)
                 .totalTokenCount(300L)
                 .cacheCreationTokenCount(50L)
+                .cacheCreation12hTokenCount(40L)
                 .cacheReadTokenCount(25L)
                 .reasoningTokenCount(10L)
                 .stopReason("END")
@@ -72,6 +73,7 @@ class MeteringEventTest {
         assertThat(node.has("totalTokenCount")).isTrue();
         assertThat(node.has("cacheCreationTokenCount")).isTrue();
         assertThat(node.get("cacheCreationTokenCount").asLong()).isEqualTo(50L);
+        assertThat(node.path("cacheCreation12hTokenCount").asLong()).isEqualTo(40L);
         assertThat(node.has("cacheReadTokenCount")).isTrue();
         assertThat(node.get("cacheReadTokenCount").asLong()).isEqualTo(25L);
         assertThat(node.has("reasoningTokenCount")).isTrue();
@@ -120,6 +122,7 @@ class MeteringEventTest {
         assertThat(node.has("outputTokenCount")).isFalse();
         assertThat(node.has("totalTokenCount")).isFalse();
         assertThat(node.has("cacheCreationTokenCount")).isFalse();
+        assertThat(node.has("cacheCreation12hTokenCount")).isFalse();
         assertThat(node.has("cacheReadTokenCount")).isFalse();
         assertThat(node.has("reasoningTokenCount")).isFalse();
         assertThat(node.has("completionStartTime")).isFalse();
