@@ -4,7 +4,6 @@ import com.openai.core.http.StreamResponse;
 import com.openai.models.responses.Response;
 import com.openai.models.responses.ResponseCompletedEvent;
 import com.openai.models.responses.ResponseCreatedEvent;
-import com.openai.models.responses.ResponseStatus;
 import com.openai.models.responses.ResponseStreamEvent;
 import com.openai.models.responses.ResponseTextDeltaEvent;
 import io.revenium.metering.openai.model.MeteringEvent;
@@ -12,6 +11,7 @@ import io.revenium.metering.openai.model.StopReason;
 import io.revenium.metering.openai.model.UsageMetadata;
 import io.revenium.metering.openai.provider.AzureModelResolver;
 import io.revenium.metering.openai.provider.Provider;
+import io.revenium.metering.openai.provider.extraction.ResponseUsageExtractor;
 import io.revenium.metering.openai.provider.extraction.UsageDetailsExtractor;
 import io.revenium.metering.openai.transport.MeteringClient;
 import org.slf4j.Logger;
@@ -27,7 +27,7 @@ import static io.revenium.metering.openai.provider.extraction.SdkFields.required
  * A {@link StreamResponse} wrapper that observes {@link ResponseStreamEvent} events via
  * {@link Stream#peek} and fires a Revenium metering event when the stream is closed.
  *
- * <p>Per-stream state (TTFT, model, usage, status) is held in local effectively-final arrays
+ * <p>Per-stream state (TTFT, model, usage, stop reason) is held in local effectively-final arrays
  * inside {@link #stream()} — never in named instance fields — ensuring thread safety (D-07).
  * After {@link #stream()} is called, the accumulated metering action is stored in an
  * {@link AtomicReference} so that {@link #close()} can trigger it if needed.
@@ -83,7 +83,7 @@ final class MeteringResponseStreamResponse implements StreamResponse<ResponseStr
 
     /**
      * Returns a {@link Stream} of {@link ResponseStreamEvent} that transparently observes each
-     * event via {@code peek()} to capture TTFT, model, usage, and status.
+     * event via {@code peek()} to capture TTFT, model, usage, and stop reason.
      *
      * <p>Per-call state is held in effectively-final single-element arrays (D-07). After the
      * stream is built, a metering action closure that captures those local arrays is stored in
@@ -101,7 +101,7 @@ final class MeteringResponseStreamResponse implements StreamResponse<ResponseStr
         Long[] cacheCreation12hTokens = {null};
         Long[] cacheReadTokens = {null};
         Long[] reasoningTokens = {null};
-        String[] statusStr = {null};
+        StopReason[] stopReason = {StopReason.END};
         long requestTimeCaptured = this.requestTime;
 
         // Capture references for the metering action closure
@@ -114,7 +114,7 @@ final class MeteringResponseStreamResponse implements StreamResponse<ResponseStr
         final Long[] cacheCreation12hTokensRef = cacheCreation12hTokens;
         final Long[] cacheReadTokensRef = cacheReadTokens;
         final Long[] reasoningTokensRef = reasoningTokens;
-        final String[] statusStrRef = statusStr;
+        final StopReason[] stopReasonRef = stopReason;
 
         Runnable meteringAction = () -> fireMeteringIfPossible(
                 requestTimeCaptured,
@@ -127,7 +127,7 @@ final class MeteringResponseStreamResponse implements StreamResponse<ResponseStr
                 cacheCreation12hTokensRef[0],
                 cacheReadTokensRef[0],
                 reasoningTokensRef[0],
-                statusStrRef[0]);
+                stopReasonRef[0]);
 
         pendingMeteringAction.set(meteringAction);
 
@@ -148,11 +148,12 @@ final class MeteringResponseStreamResponse implements StreamResponse<ResponseStr
                     model[0] = required(required(createdEvent._response())._model()).asString();
                 }
 
-                // Usage + model + status from ResponseCompletedEvent (terminal event with full Response)
+                // Usage + model + stop reason from ResponseCompletedEvent (terminal event with full Response)
                 if (event.isCompleted()) {
                     ResponseCompletedEvent completedEvent = event.completed().get();
                     Response r = required(completedEvent._response());
                     model[0] = required(r._model()).asString(); // override with confirmed value
+                    stopReason[0] = ResponseUsageExtractor.stopReason(r);
                     r.usage().ifPresent(u -> {
                         // Kept if the token details are missing and the next call throws.
                         inputTokens[0] = required(u._inputTokens());
@@ -166,15 +167,14 @@ final class MeteringResponseStreamResponse implements StreamResponse<ResponseStr
                         cacheReadTokens[0] = usageDetails.cacheReadTokenCount();
                         reasoningTokens[0] = usageDetails.reasoningTokenCount();
                     });
-                    statusStr[0] = r.status().map(ResponseStatus::asString).orElse(null);
                 }
 
                 // Track failed/incomplete terminal events for stop reason
                 if (event.isFailed()) {
-                    statusStr[0] = "failed";
+                    stopReason[0] = StopReason.ERROR;
                 }
                 if (event.isIncomplete()) {
-                    statusStr[0] = "incomplete";
+                    stopReason[0] = StopReason.TOKEN_LIMIT;
                 }
             } catch (Exception e) {
                 log.debug("Error processing response stream event: {}", e.getMessage());
@@ -221,7 +221,7 @@ final class MeteringResponseStreamResponse implements StreamResponse<ResponseStr
             Long cacheCreation12hTokensVal,
             Long cacheReadTokensVal,
             Long reasoningTokensVal,
-            String statusStrVal) {
+            StopReason stopReasonVal) {
         try {
             // No events were processed — skip metering (empty stream)
             if (modelVal == null) {
@@ -235,9 +235,6 @@ final class MeteringResponseStreamResponse implements StreamResponse<ResponseStr
             if (provider == Provider.AZURE) {
                 resolvedModel = AzureModelResolver.resolve(modelVal);
             }
-
-            // Map ResponseStatus to StopReason
-            String stopReason = mapResponseStatus(statusStrVal).name();
 
             // TTFT: millis from request start to first content token (RESP-04)
             long ttft = firstTokenTimeVal > 0 ? firstTokenTimeVal - requestTimeCaptured : 0L;
@@ -258,7 +255,7 @@ final class MeteringResponseStreamResponse implements StreamResponse<ResponseStr
                     .cacheCreation12hTokenCount(cacheCreation12hTokensVal)
                     .cacheReadTokenCount(cacheReadTokensVal)
                     .reasoningTokenCount(reasoningTokensVal)
-                    .stopReason(stopReason)
+                    .stopReason(stopReasonVal.name())
                     .requestTimeMillis(requestTimeCaptured)
                     .responseTimeMillis(responseTime)
                     .completionStartTimeMillis(completionStartTime)
@@ -285,28 +282,6 @@ final class MeteringResponseStreamResponse implements StreamResponse<ResponseStr
             log.warn("Metering failed for streaming response create: {}", e.getMessage());
         } catch (LinkageError e) {
             IncompatibleSdkLog.SHARED.warnOnce(e);
-        }
-    }
-
-    /**
-     * Maps a {@link ResponseStatus} string value to the corresponding {@link StopReason}.
-     *
-     * <p>Mirrors {@code ResponseUsageExtractor.mapResponseStatus()} for streaming context.
-     * Cannot use {@link StopReason#fromFinishReason(String)} because the Responses API uses
-     * different string values than chat completions.
-     */
-    private static StopReason mapResponseStatus(String status) {
-        if (status == null) {
-            return StopReason.END;
-        }
-        switch (status) {
-            case "completed":  return StopReason.END;
-            case "failed":     return StopReason.ERROR;
-            case "incomplete": return StopReason.TOKEN_LIMIT;
-            case "cancelled":  return StopReason.ERROR;
-            default:
-                log.warn("Unknown ResponseStatus '{}', defaulting to ERROR", status);
-                return StopReason.ERROR;
         }
     }
 }
