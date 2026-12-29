@@ -183,7 +183,7 @@ public final class ResponseUsageExtractor {
      *
      * <p>Mapping:
      * <ul>
-     *   <li>{@code null} → {@link StopReason#END} (no status set)</li>
+     *   <li>{@code null} → {@link StopReason#END} (no status, or one that is not a string)</li>
      *   <li>"completed" → {@link StopReason#END} (normal completion, see {@link #stopReason(Response)})</li>
      *   <li>"failed" → {@link StopReason#ERROR}</li>
      *   <li>"incomplete" → {@link StopReason#TOKEN_LIMIT} (truncated due to token limit)</li>
@@ -191,7 +191,7 @@ public final class ResponseUsageExtractor {
      *   <li>other → {@link StopReason#ERROR} (unknown status, logged at WARN)</li>
      * </ul>
      *
-     * @param status the ResponseStatus string value (from {@code ResponseStatus.asString()}), may be null
+     * @param status the status text, null when missing or not a string
      * @return the corresponding {@link StopReason}, never null
      */
     private static StopReason mapResponseStatus(String status) {
