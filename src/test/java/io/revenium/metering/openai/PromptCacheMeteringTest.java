@@ -24,7 +24,10 @@ import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.anyUrl;
@@ -46,6 +49,14 @@ class PromptCacheMeteringTest {
     private static final String MODEL = "unlisted-model";
     private static final List<String> CLOCK_FIELDS = List.of(
             "requestTime", "responseTime", "completionStartTime", "requestDuration", "timeToFirstToken");
+
+    private static final String COMPLETED = "\"completed\"";
+    private static final String MESSAGE = "{\"type\":\"message\",\"id\":\"m1\",\"role\":\"assistant\",\"status\":\"completed\","
+            + "\"content\":[{\"type\":\"output_text\",\"text\":\"ok\",\"annotations\":[]}]}";
+    private static final String FUNCTION_CALL = "{\"type\":\"function_call\",\"id\":\"fc1\",\"call_id\":\"c1\","
+            + "\"name\":\"lookup\",\"arguments\":\"{}\",\"status\":\"completed\"}";
+    private static final String CUSTOM_TOOL_CALL = "{\"type\":\"custom_tool_call\",\"id\":\"ct1\",\"call_id\":\"c2\","
+            + "\"name\":\"run\",\"input\":\"x\"}";
 
     private enum Call {
         CHAT(false, false), CHAT_STREAMED(false, true), CHAT_ASYNC(false, false), CHAT_ASYNC_STREAMED(false, true),
@@ -188,6 +199,66 @@ class PromptCacheMeteringTest {
         assertThat(record.get("totalTokenCount").asLong()).isEqualTo(2045);
     }
 
+    @ParameterizedTest
+    @EnumSource(value = Call.class, names = {"RESPONSES", "RESPONSES_STREAMED", "RESPONSES_ASYNC", "RESPONSES_ASYNC_STREAMED"})
+    void recordsAToolCallTheCallerMustRunAsEndSequence(Call call) throws Exception {
+        for (String output : List.of("[" + FUNCTION_CALL + "]", "[" + CUSTOM_TOOL_CALL + "]",
+                "[" + MESSAGE + "," + FUNCTION_CALL + "]", "[" + MESSAGE + "," + CUSTOM_TOOL_CALL + "]")) {
+            ObjectNode toolCall = (ObjectNode) expected(call, 2000, "\"cacheReadTokenCount\":0,");
+            toolCall.put("stopReason", "END_SEQUENCE");
+            assertThat(recordOfAnswer(call, COMPLETED, output)).as(output).isEqualTo(toolCall);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Call.class, names = {"RESPONSES", "RESPONSES_STREAMED", "RESPONSES_ASYNC", "RESPONSES_ASYNC_STREAMED"})
+    void recordsAnAnswerWithoutACallerRunToolAsEnd(Call call) throws Exception {
+        String webSearch = "{\"type\":\"web_search_call\",\"id\":\"ws1\",\"status\":\"completed\","
+                + "\"action\":{\"type\":\"search\",\"query\":\"x\"}}";
+        String computerCall = "{\"type\":\"computer_call\",\"id\":\"cc1\",\"call_id\":\"c3\",\"status\":\"completed\","
+                + "\"pending_safety_checks\":[],\"action\":{\"type\":\"screenshot\"}}";
+        for (String output : Arrays.asList("[" + MESSAGE + "]", "[" + webSearch + "," + MESSAGE + "]",
+                "[" + computerCall + "]", "[{\"type\":\"something_new\",\"id\":\"u1\"}]",
+                null, "null", "\"text\"", "[null]", "[{}]")) {
+            assertThat(recordOfAnswer(call, COMPLETED, output))
+                    .as(String.valueOf(output))
+                    .isEqualTo(expected(call, 2000, "\"cacheReadTokenCount\":0,"));
+        }
+        assertThat(recordOfAnswer(call, "5", "[" + MESSAGE + "]"))
+                .as("status that is not a string")
+                .isEqualTo(expected(call, 2000, "\"cacheReadTokenCount\":0,"));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Call.class, names = {"RESPONSES", "RESPONSES_STREAMED", "RESPONSES_ASYNC", "RESPONSES_ASYNC_STREAMED"})
+    void keepsTheStopReasonOfAnUnfinishedAnswerThatHoldsAToolCall(Call call) throws Exception {
+        Map<String, String> stopReasons = new LinkedHashMap<>(Map.of("incomplete", "TOKEN_LIMIT", "failed", "ERROR"));
+        if (!call.streamed) {
+            stopReasons.put("cancelled", "ERROR");
+        }
+        for (Map.Entry<String, String> answer : stopReasons.entrySet()) {
+            JsonNode record = recordOfAnswer(call, "\"" + answer.getKey() + "\"", "[" + FUNCTION_CALL + "]");
+            assertThat(record.get("stopReason").asText()).as(answer.getKey()).isEqualTo(answer.getValue());
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Call.class, names = {"RESPONSES_STREAMED", "RESPONSES_ASYNC_STREAMED"})
+    void recordsAStreamedToolCallWithoutTokenDetails(Call call) throws Exception {
+        String usage = "{\"input_tokens\":2000,\"output_tokens\":45,\"total_tokens\":2045}";
+        JsonNode record = recordOfReply(call, responsesBody(call, usage, COMPLETED, "[" + FUNCTION_CALL + "]"));
+        assertThat(record.get("stopReason").asText()).isEqualTo("END_SEQUENCE");
+        assertThat(record.get("inputTokenCount").asLong()).isEqualTo(2000);
+        assertThat(record.get("outputTokenCount").asLong()).isEqualTo(45);
+        assertThat(record.get("totalTokenCount").asLong()).isEqualTo(2045);
+    }
+
+    private JsonNode recordOfAnswer(Call call, String status, String output) throws Exception {
+        String usage = "{\"input_tokens\":2000,\"input_tokens_details\":{\"cached_tokens\":0},"
+                + "\"output_tokens\":45,\"output_tokens_details\":{\"reasoning_tokens\":12},\"total_tokens\":2045}";
+        return recordOfReply(call, responsesBody(call, usage, status, output));
+    }
+
     private static String splitField(Call call) {
         return call.responsesApi ? "cache_write_tokens_details" : "cache_creation_token_details";
     }
@@ -209,10 +280,16 @@ class PromptCacheMeteringTest {
     }
 
     private JsonNode recordOf(Call call, String usage) throws Exception {
+        return recordOfReply(call, call.responsesApi
+                ? responsesBody(call, usage, COMPLETED, "[]")
+                : chatBody(call, usage));
+    }
+
+    private JsonNode recordOfReply(Call call, String body) throws Exception {
         clearInvocations(meteringClient);
         stubFor(post(anyUrl()).willReturn(aResponse()
                 .withHeader("Content-Type", call.streamed ? "text/event-stream" : "application/json")
-                .withBody(call.responsesApi ? responsesBody(call, usage) : chatBody(call, usage))));
+                .withBody(body)));
 
         make(call);
 
@@ -273,12 +350,24 @@ class PromptCacheMeteringTest {
                 + "data: [DONE]\n\n";
     }
 
-    private static String responsesBody(Call call, String usage) {
-        String response = "{\"id\":\"r1\",\"object\":\"response\",\"created_at\":1,\"model\":\"" + MODEL + "\",\"output\":[],"
-                + "\"status\":\"completed\",\"parallel_tool_calls\":true,\"tool_choice\":\"auto\",\"tools\":[],\"usage\":" + usage + "}";
-        return call.streamed
-                ? "event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":1,\"response\":"
-                        + response + "}\n\n"
-                : response;
+    private static String responsesBody(Call call, String usage, String status, String output) {
+        String response = "{\"id\":\"r1\",\"object\":\"response\",\"created_at\":1,\"model\":\"" + MODEL + "\","
+                + (output == null ? "" : "\"output\":" + output + ",")
+                + "\"status\":" + status + ",\"parallel_tool_calls\":true,\"tool_choice\":\"auto\",\"tools\":[],\"usage\":"
+                + usage + "}";
+        if (!call.streamed) {
+            return response;
+        }
+        if ("\"incomplete\"".equals(status)) {
+            return event("response.created", response) + event("response.incomplete", response);
+        }
+        if ("\"failed\"".equals(status)) {
+            return event("response.created", response) + event("response.failed", response);
+        }
+        return event("response.completed", response);
+    }
+
+    private static String event(String type, String response) {
+        return "event: " + type + "\ndata: {\"type\":\"" + type + "\",\"sequence_number\":1,\"response\":" + response + "}\n\n";
     }
 }
