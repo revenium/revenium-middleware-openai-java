@@ -197,6 +197,7 @@ final class MeteringStreamResponse implements StreamResponse<ChatCompletionChunk
             Long outputTokens = null;
             Long totalTokens = null;
             Long cacheCreationTokens = null;
+            Long cacheCreation12hTokens = null;
             Long cacheReadTokens = null;
             Long reasoningTokens = null;
             if (usageVal != null) {
@@ -206,6 +207,7 @@ final class MeteringStreamResponse implements StreamResponse<ChatCompletionChunk
                 UsageDetailsExtractor.UsageDetails usageDetails = UsageDetailsExtractor.from(usageVal);
                 inputTokens = usageDetails.inputTokenCount();
                 cacheCreationTokens = usageDetails.cacheCreationTokenCount();
+                cacheCreation12hTokens = usageDetails.cacheCreation12hTokenCount();
                 cacheReadTokens = usageDetails.cacheReadTokenCount();
                 reasoningTokens = usageDetails.reasoningTokenCount();
             }
@@ -235,6 +237,7 @@ final class MeteringStreamResponse implements StreamResponse<ChatCompletionChunk
                     .outputTokenCount(outputTokens)
                     .totalTokenCount(totalTokens)
                     .cacheCreationTokenCount(cacheCreationTokens)
+                    .cacheCreation12hTokenCount(cacheCreation12hTokens)
                     .cacheReadTokenCount(cacheReadTokens)
                     .reasoningTokenCount(reasoningTokens)
                     .stopReason(stopReason)

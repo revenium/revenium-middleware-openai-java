@@ -24,6 +24,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -164,46 +165,47 @@ class PromptCacheMeteringTest {
     }
 
     @ParameterizedTest
-    @EnumSource(value = Call.class, names = {"RESPONSES", "RESPONSES_STREAMED", "RESPONSES_ASYNC", "RESPONSES_ASYNC_STREAMED"})
+    @EnumSource(Call.class)
     void recordsTheTwelveHourPartOfAWrite(Call call) throws Exception {
-        String details = "\"cached_tokens\":0,\"cache_write_tokens\":1500,"
-                + "\"cache_write_tokens_details\":{\"ttl_30m_tokens\":500,\"ttl_12h_tokens\":1000}";
+        String details = "\"cached_tokens\":0,\"cache_write_tokens\":1500," + twelveHourSplit(call, 500, "1000");
         assertThat(record(call, details)).isEqualTo(expected(call, 500,
                 "\"cacheCreationTokenCount\":1500,\"cacheCreation12hTokenCount\":1000,\"cacheReadTokenCount\":0,"));
     }
 
     @ParameterizedTest
-    @EnumSource(value = Call.class, names = {"RESPONSES", "RESPONSES_STREAMED", "RESPONSES_ASYNC", "RESPONSES_ASYNC_STREAMED"})
+    @EnumSource(Call.class)
     void recordsATwelveHourPartOfZeroAndOfTheWholeWrite(Call call) throws Exception {
-        for (String share : List.of("0", "1500")) {
+        for (int share : List.of(0, 1500)) {
             String details = "\"cached_tokens\":0,\"cache_write_tokens\":1500,"
-                    + "\"cache_write_tokens_details\":{\"ttl_12h_tokens\":" + share + "}";
+                    + twelveHourSplit(call, 1500 - share, String.valueOf(share));
             assertThat(record(call, details))
-                    .as(share)
+                    .as(String.valueOf(share))
                     .isEqualTo(expected(call, 500, "\"cacheCreationTokenCount\":1500,"
                             + "\"cacheCreation12hTokenCount\":" + share + ",\"cacheReadTokenCount\":0,"));
         }
     }
 
     @ParameterizedTest
-    @EnumSource(value = Call.class, names = {"RESPONSES", "RESPONSES_STREAMED", "RESPONSES_ASYNC", "RESPONSES_ASYNC_STREAMED"})
+    @EnumSource(Call.class)
     void recordsNoTwelveHourPartThatIsNotAPartOfTheWrite(Call call) throws Exception {
-        for (String split : List.of("{\"ttl_12h_tokens\":1501}", "{\"ttl_12h_tokens\":-5}",
-                "{\"ttl_12h_tokens\":\"1000\"}", "{\"ttl_12h_tokens\":1000.5}", "{\"ttl_12h_tokens\":null}",
-                "{}", "null")) {
-            String details = "\"cached_tokens\":0,\"cache_write_tokens\":1500,\"cache_write_tokens_details\":" + split;
-            assertThat(record(call, details))
+        List<String> splits = new ArrayList<>();
+        for (String share : List.of("1501", "-1", "-5", "\"1000\"", "1000.5", "null")) {
+            splits.add(twelveHourSplit(call, 500, share));
+        }
+        splits.add("\"" + splitField(call) + "\":{}");
+        splits.add("\"" + splitField(call) + "\":null");
+        for (String split : splits) {
+            assertThat(record(call, "\"cached_tokens\":0,\"cache_write_tokens\":1500," + split))
                     .as(split)
                     .isEqualTo(expected(call, 500, "\"cacheCreationTokenCount\":1500,\"cacheReadTokenCount\":0,"));
         }
     }
 
     @ParameterizedTest
-    @EnumSource(value = Call.class, names = {"RESPONSES", "RESPONSES_STREAMED", "RESPONSES_ASYNC", "RESPONSES_ASYNC_STREAMED"})
+    @EnumSource(Call.class)
     void recordsNoTwelveHourPartWhenNothingWasWritten(Call call) throws Exception {
         for (String share : List.of("0", "1000")) {
-            String details = "\"cached_tokens\":0,\"cache_write_tokens\":0,"
-                    + "\"cache_write_tokens_details\":{\"ttl_12h_tokens\":" + share + "}";
+            String details = "\"cached_tokens\":0,\"cache_write_tokens\":0," + twelveHourSplit(call, 500, share);
             assertThat(record(call, details))
                     .as(share)
                     .isEqualTo(expected(call, 2000, "\"cacheReadTokenCount\":0,"));
@@ -212,7 +214,7 @@ class PromptCacheMeteringTest {
 
     @ParameterizedTest
     @EnumSource(value = Call.class, names = {"CHAT", "CHAT_STREAMED", "CHAT_ASYNC", "CHAT_ASYNC_STREAMED"})
-    void ignoresATwelveHourPartInAChatReply(Call call) throws Exception {
+    void ignoresTheResponsesNameOfATwelveHourPartInAChatReply(Call call) throws Exception {
         String details = "\"cached_tokens\":0,\"cache_write_tokens\":1500,"
                 + "\"cache_write_tokens_details\":{\"ttl_12h_tokens\":1000}";
         assertThat(record(call, details))
@@ -356,6 +358,17 @@ class PromptCacheMeteringTest {
         String usage = "{\"input_tokens\":2000,\"input_tokens_details\":{\"cached_tokens\":0},"
                 + "\"output_tokens\":45,\"output_tokens_details\":{\"reasoning_tokens\":12},\"total_tokens\":2045}";
         return recordOfReply(call, responsesBody(call, usage, status, output));
+    }
+
+    private static String splitField(Call call) {
+        return call.responsesApi ? "cache_write_tokens_details" : "cache_creation_token_details";
+    }
+
+    private static String twelveHourSplit(Call call, int thirtyMinuteTokens, String twelveHourTokens) {
+        String thirtyMinuteField = call.responsesApi ? "ttl_30m_tokens" : "ephemeral_30m_input_tokens";
+        String twelveHourField = call.responsesApi ? "ttl_12h_tokens" : "ephemeral_12h_input_tokens";
+        return "\"" + splitField(call) + "\":{\"" + thirtyMinuteField + "\":" + thirtyMinuteTokens
+                + ",\"" + twelveHourField + "\":" + twelveHourTokens + "}";
     }
 
     private JsonNode record(Call call, String inputDetails) throws Exception {
