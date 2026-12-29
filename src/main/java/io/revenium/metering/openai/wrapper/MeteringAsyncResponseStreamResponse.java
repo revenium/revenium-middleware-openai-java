@@ -9,6 +9,7 @@ import io.revenium.metering.openai.model.StopReason;
 import io.revenium.metering.openai.model.UsageMetadata;
 import io.revenium.metering.openai.provider.AzureModelResolver;
 import io.revenium.metering.openai.provider.Provider;
+import io.revenium.metering.openai.provider.extraction.ResponseUsageExtractor;
 import io.revenium.metering.openai.provider.extraction.UsageDetailsExtractor;
 import io.revenium.metering.openai.transport.MeteringClient;
 import org.slf4j.Logger;
@@ -61,7 +62,7 @@ final class MeteringAsyncResponseStreamResponse implements AsyncStreamResponse<R
             Executor executor) {
         long[] firstTokenTime = {-1L};
         String[] model = {null};
-        String[] status = {null};
+        StopReason[] stopReason = {StopReason.END};
         Long[] inputTokens = {null};
         Long[] outputTokens = {null};
         Long[] totalTokens = {null};
@@ -73,7 +74,7 @@ final class MeteringAsyncResponseStreamResponse implements AsyncStreamResponse<R
 
         final long[] firstTokenTimeRef = firstTokenTime;
         final String[] modelRef = model;
-        final String[] statusRef = status;
+        final StopReason[] stopReasonRef = stopReason;
         final Long[] inputTokensRef = inputTokens;
         final Long[] outputTokensRef = outputTokens;
         final Long[] totalTokensRef = totalTokens;
@@ -122,17 +123,17 @@ final class MeteringAsyncResponseStreamResponse implements AsyncStreamResponse<R
                         event.completed().ifPresent(completedEvent -> {
                             Response response = required(completedEvent._response());
                             modelRef[0] = required(response._model()).asString();
-                            response.status().ifPresent(s -> statusRef[0] = s.asString());
+                            stopReasonRef[0] = ResponseUsageExtractor.stopReason(response);
                             response.usage().ifPresent(readUsage);
                         });
                     }
                     if (event.isFailed()) {
-                        statusRef[0] = "failed";
+                        stopReasonRef[0] = StopReason.ERROR;
                         event.failed().ifPresent(failedEvent ->
                                 readUnfinishedAnswer.accept(required(failedEvent._response())));
                     }
                     if (event.isIncomplete()) {
-                        statusRef[0] = "incomplete";
+                        stopReasonRef[0] = StopReason.TOKEN_LIMIT;
                         event.incomplete().ifPresent(incompleteEvent ->
                                 readUnfinishedAnswer.accept(required(incompleteEvent._response())));
                     }
@@ -153,7 +154,7 @@ final class MeteringAsyncResponseStreamResponse implements AsyncStreamResponse<R
                             requestTimeCaptured,
                             firstTokenTimeRef[0],
                             modelRef[0],
-                            statusRef[0],
+                            stopReasonRef[0],
                             inputTokensRef[0],
                             outputTokensRef[0],
                             totalTokensRef[0],
@@ -188,7 +189,7 @@ final class MeteringAsyncResponseStreamResponse implements AsyncStreamResponse<R
             long requestTimeCaptured,
             long firstTokenTimeVal,
             String modelVal,
-            String statusVal,
+            StopReason stopReasonVal,
             Long inputTokensVal,
             Long outputTokensVal,
             Long totalTokensVal,
@@ -208,7 +209,6 @@ final class MeteringAsyncResponseStreamResponse implements AsyncStreamResponse<R
             if (providerVal == Provider.AZURE) {
                 resolvedModel = AzureModelResolver.resolve(modelVal);
             }
-            String stopReason = mapResponseStatus(statusVal).name();
             long ttft = firstTokenTimeVal > 0 ? firstTokenTimeVal - requestTimeCaptured : 0L;
             String providerStr = providerVal.name().toLowerCase(Locale.ROOT);
 
@@ -225,7 +225,7 @@ final class MeteringAsyncResponseStreamResponse implements AsyncStreamResponse<R
                     .cacheCreation12hTokenCount(cacheCreation12hTokensVal)
                     .cacheReadTokenCount(cacheReadTokensVal)
                     .reasoningTokenCount(reasoningTokensVal)
-                    .stopReason(stopReason)
+                    .stopReason(stopReasonVal.name())
                     .requestTimeMillis(requestTimeCaptured)
                     .responseTimeMillis(responseTime)
                     .completionStartTimeMillis(completionStartTime)
@@ -250,21 +250,6 @@ final class MeteringAsyncResponseStreamResponse implements AsyncStreamResponse<R
             log.warn("Metering failed for async streaming response create: {}", e.getMessage());
         } catch (LinkageError e) {
             IncompatibleSdkLog.SHARED.warnOnce(e);
-        }
-    }
-
-    private static StopReason mapResponseStatus(String status) {
-        if (status == null) {
-            return StopReason.END;
-        }
-        switch (status) {
-            case "completed":  return StopReason.END;
-            case "failed":     return StopReason.ERROR;
-            case "incomplete": return StopReason.TOKEN_LIMIT;
-            case "cancelled":  return StopReason.ERROR;
-            default:
-                log.warn("Unknown ResponseStatus '{}', defaulting to ERROR", status);
-                return StopReason.ERROR;
         }
     }
 }
