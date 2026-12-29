@@ -79,3 +79,21 @@ dependencies {
 tasks.test {
     useJUnitPlatform()
 }
+
+listOf("5.0.0", "5.12.1").forEach { version ->
+    val runtime = configurations.testRuntimeClasspath.get().copyRecursive().apply {
+        resolutionStrategy.force("com.openai:openai-java:$version")
+    }
+    val versionTest = tasks.register<Test>("testOnOpenaiJava$version") {
+        description = "Runs the compiled library against a real openai-java $version client."
+        group = "verification"
+        useJUnitPlatform()
+        testClassesDirs = sourceSets.test.get().output.classesDirs
+        classpath = sourceSets.test.get().output + sourceSets.main.get().output + runtime
+        filter {
+            includeTestsMatching("*PromptCacheMeteringTest")
+            includeTestsMatching("*MeteringNeverBreaksTheCallTest")
+        }
+    }
+    tasks.check { dependsOn(versionTest) }
+}

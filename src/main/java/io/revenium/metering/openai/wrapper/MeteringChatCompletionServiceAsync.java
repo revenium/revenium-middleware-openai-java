@@ -93,6 +93,8 @@ public final class MeteringChatCompletionServiceAsync implements ChatCompletionS
                     meteringClient.send(event);
                 } catch (Exception e) {
                     log.warn("Metering failed for async chat create: {}", e.getMessage());
+                } catch (LinkageError e) {
+                    IncompatibleSdkLog.SHARED.warnOnce(e);
                 }
             }
         });
@@ -114,6 +116,8 @@ public final class MeteringChatCompletionServiceAsync implements ChatCompletionS
                     meteringClient.send(event);
                 } catch (Exception e) {
                     log.warn("Metering failed for async chat create: {}", e.getMessage());
+                } catch (LinkageError e) {
+                    IncompatibleSdkLog.SHARED.warnOnce(e);
                 }
             }
         });

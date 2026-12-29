@@ -14,6 +14,8 @@ import org.slf4j.LoggerFactory;
 import java.util.Locale;
 import java.util.Optional;
 
+import static io.revenium.metering.openai.provider.extraction.SdkFields.required;
+
 /**
  * Extracts a {@link MeteringEvent} from an OpenAI SDK Responses API {@link Response} object.
  *
@@ -24,7 +26,7 @@ import java.util.Optional;
  * <ol>
  *   <li>{@code ResponseUsage} uses {@code inputTokens}/{@code outputTokens} (not
  *       {@code promptTokens}/{@code completionTokens} like {@code CompletionUsage}).</li>
- *   <li>{@code Response.model()} returns {@code ResponsesModel} (a union type) — use
+ *   <li>The model is a {@code ResponsesModel} (a union type); use
  *       {@code .asString()} for a plain string model name.</li>
  *   <li>{@code ResponseStatus} replaces {@code finishReason} — values are "completed",
  *       "failed", "incomplete", "cancelled", etc. Mapped via {@link #mapResponseStatus(String)},
@@ -85,8 +87,8 @@ public final class ResponseUsageExtractor {
 
         if (usageOpt.isPresent()) {
             ResponseUsage usage = usageOpt.get();
-            outputTokens = usage.outputTokens();  // long → Long autobox
-            totalTokens = usage.totalTokens();    // long → Long autobox
+            outputTokens = required(usage._outputTokens());
+            totalTokens = required(usage._totalTokens());
 
             UsageDetailsExtractor.UsageDetails usageDetails = UsageDetailsExtractor.from(usage);
             inputTokens = usageDetails.inputTokenCount();
@@ -104,7 +106,7 @@ public final class ResponseUsageExtractor {
         String stopReason = mapResponseStatus(statusStr).name();
 
         // Model extraction — ResponsesModel.asString() for correct string representation
-        String rawModel = response.model().asString();
+        String rawModel = required(response._model()).asString();
 
         // Azure deployment name resolution
         String resolvedModel = rawModel;

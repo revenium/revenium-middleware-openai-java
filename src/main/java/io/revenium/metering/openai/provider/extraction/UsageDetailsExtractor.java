@@ -7,6 +7,8 @@ import com.openai.models.responses.ResponseUsage;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import static io.revenium.metering.openai.provider.extraction.SdkFields.required;
+
 /**
  * Extracts input, cache and reasoning token counts from OpenAI SDK usage objects.
  *
@@ -31,10 +33,8 @@ import org.slf4j.LoggerFactory;
  *       are themselves {@code Optional} — the nested detail object may be entirely absent — and
  *       their {@code cachedTokens()} / {@code reasoningTokens()} fields are {@code Optional<Long>}.</li>
  *   <li>{@link ResponseUsage#inputTokensDetails()} / {@link ResponseUsage#outputTokensDetails()}
- *       are non-{@code Optional} (always present once the parent {@code ResponseUsage} is
- *       present), and their {@code cachedTokens()} / {@code reasoningTokens()} fields are
- *       primitive {@code long} (always present, defaulting to 0 when no cache/reasoning tokens
- *       were used).</li>
+ *       are required: {@code Optional} on openai-java 5.x, plain on 4.x. So are their
+ *       {@code cachedTokens()} / {@code reasoningTokens()} fields.</li>
  * </ul>
  * Both APIs otherwise use {@code cached_tokens} the same way — as a subset of the gross prompt /
  * input token count — so the same BACK-2412 backend normalization applies uniformly regardless
@@ -71,7 +71,7 @@ public final class UsageDetailsExtractor {
                 .flatMap(CompletionUsage.CompletionTokensDetails::reasoningTokens)
                 .orElse(null);
         return new UsageDetails(
-                inputWithoutCacheWrite(usage.promptTokens(), cacheWriteTokens),
+                inputWithoutCacheWrite(required(usage._promptTokens()), cacheWriteTokens),
                 cacheWriteTokens, null, cacheReadTokens, reasoningTokens);
     }
 
@@ -79,18 +79,19 @@ public final class UsageDetailsExtractor {
      * Extracts input, cache and reasoning token counts from a Responses API {@link ResponseUsage}.
      *
      * <p>Unlike {@link #from(CompletionUsage)}, the nested detail objects, {@code cachedTokens()} and
-     * {@code reasoningTokens()} are never {@code Optional} on this type.
+     * {@code reasoningTokens()} are required on this type.
      *
      * @param usage the SDK ResponseUsage (never null)
      * @return the extracted token counts, never null
      */
     public static UsageDetails from(ResponseUsage usage) {
-        Long cacheReadTokens = usage.inputTokensDetails().cachedTokens();
-        Long cacheWriteTokens = cacheWriteTokens(usage.inputTokensDetails());
-        Long reasoningTokens = usage.outputTokensDetails().reasoningTokens();
+        ResponseUsage.InputTokensDetails inputDetails = required(usage._inputTokensDetails());
+        Long cacheReadTokens = required(inputDetails._cachedTokens());
+        Long cacheWriteTokens = cacheWriteTokens(inputDetails);
+        Long reasoningTokens = required(required(usage._outputTokensDetails())._reasoningTokens());
         return new UsageDetails(
-                inputWithoutCacheWrite(usage.inputTokens(), cacheWriteTokens),
-                cacheWriteTokens, cacheWrite12hTokens(usage.inputTokensDetails(), cacheWriteTokens),
+                inputWithoutCacheWrite(required(usage._inputTokens()), cacheWriteTokens),
+                cacheWriteTokens, cacheWrite12hTokens(inputDetails, cacheWriteTokens),
                 cacheReadTokens, reasoningTokens);
     }
 

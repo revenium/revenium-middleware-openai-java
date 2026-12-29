@@ -90,6 +90,8 @@ public final class MeteringResponseService implements ResponseService {
             meteringClient.send(event);
         } catch (Exception e) {
             log.warn("Metering failed for response create: {}", e.getMessage());
+        } catch (LinkageError e) {
+            IncompatibleSdkLog.SHARED.warnOnce(e);
         }
         return response;
     }
@@ -108,6 +110,8 @@ public final class MeteringResponseService implements ResponseService {
             meteringClient.send(event);
         } catch (Exception e) {
             log.warn("Metering failed for response create: {}", e.getMessage());
+        } catch (LinkageError e) {
+            IncompatibleSdkLog.SHARED.warnOnce(e);
         }
         return response;
     }

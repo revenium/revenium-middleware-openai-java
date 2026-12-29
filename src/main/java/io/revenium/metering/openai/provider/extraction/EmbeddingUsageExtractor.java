@@ -8,11 +8,12 @@ import io.revenium.metering.openai.provider.Provider;
 
 import java.util.Locale;
 
+import static io.revenium.metering.openai.provider.extraction.SdkFields.required;
+
 /**
  * Extracts a {@link MeteringEvent} from an OpenAI SDK {@link CreateEmbeddingResponse}.
  *
- * <p>Embedding usage is always present (not Optional) — {@code response.usage()} returns
- * {@code CreateEmbeddingResponse.Usage} directly and is never null.
+ * <p>Usage is a required property of an embedding reply; without it no record is built.
  *
  * <p>Embeddings have no finish reason or output tokens — only {@code promptTokens} (input)
  * and {@code totalTokens} are extracted. {@code stopReason} is not set.
@@ -34,8 +35,7 @@ public final class EmbeddingUsageExtractor {
     /**
      * Extracts a {@link MeteringEvent} from a {@link CreateEmbeddingResponse} SDK response.
      *
-     * <p>Usage is required for embeddings (not Optional) — {@code response.usage()} is always
-     * non-null, enforced by the SDK builder's {@code checkRequired("usage", usage)}.
+     * <p>Usage is required for embeddings: without it this method throws.
      *
      * @param response     the SDK CreateEmbeddingResponse (never null)
      * @param provider     the detected AI provider (never null)
@@ -51,14 +51,14 @@ public final class EmbeddingUsageExtractor {
             long requestTime,
             long responseTime) {
 
-        // Usage is required for embeddings — direct access, not Optional
-        CreateEmbeddingResponse.Usage usage = response.usage();
-        Long inputTokens = usage.promptTokens();  // long → Long autobox
-        Long totalTokens = usage.totalTokens();   // long → Long autobox
+        // Usage is required for embeddings
+        CreateEmbeddingResponse.Usage usage = required(response._usage());
+        Long inputTokens = required(usage._promptTokens());
+        Long totalTokens = required(usage._totalTokens());
         // No outputTokenCount — embeddings have no completion tokens
 
         // Model resolution — Azure deployment names → canonical model names
-        String resolvedModel = response.model();
+        String resolvedModel = required(response._model());
         if (provider == Provider.AZURE) {
             resolvedModel = AzureModelResolver.resolve(resolvedModel);
         }

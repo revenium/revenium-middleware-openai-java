@@ -19,6 +19,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 
+import static io.revenium.metering.openai.provider.extraction.SdkFields.required;
+
 /**
  * Extracts a {@link MeteringEvent} from an OpenAI SDK {@link ChatCompletion} response.
  *
@@ -77,8 +79,8 @@ public final class ChatCompletionUsageExtractor {
 
         if (usageOpt.isPresent()) {
             CompletionUsage usage = usageOpt.get();
-            outputTokens = usage.completionTokens();  // long → Long autobox
-            totalTokens = usage.totalTokens();        // long → Long autobox
+            outputTokens = required(usage._completionTokens());
+            totalTokens = required(usage._totalTokens());
 
             UsageDetailsExtractor.UsageDetails usageDetails = UsageDetailsExtractor.from(usage);
             inputTokens = usageDetails.inputTokenCount();
@@ -90,13 +92,14 @@ public final class ChatCompletionUsageExtractor {
         }
 
         // Extract finish reason — guard against empty choices list (Pitfall 2: use asString() not known())
-        String finishReasonStr = response.choices().isEmpty()
+        List<ChatCompletion.Choice> choices = required(response._choices());
+        String finishReasonStr = choices.isEmpty()
                 ? null
-                : response.choices().get(0).finishReason().asString();
+                : required(choices.get(0)._finishReason()).asString();
         String stopReason = StopReason.fromFinishReason(finishReasonStr).name();
 
         // Model resolution — Azure deployment names → canonical model names
-        String resolvedModel = response.model();
+        String resolvedModel = required(response._model());
         if (provider == Provider.AZURE) {
             resolvedModel = AzureModelResolver.resolve(resolvedModel);
         }
@@ -127,13 +130,13 @@ public final class ChatCompletionUsageExtractor {
             try {
                 builder.inputMessages(extractInputMessages(params));
                 builder.systemPrompt(extractSystemPrompt(params));
-            } catch (Exception e) {
+            } catch (Exception | LinkageError e) {
                 log.debug("Failed to extract input messages: {}", e.getMessage());
             }
         }
         try {
             builder.outputResponse(extractOutputResponse(response));
-        } catch (Exception e) {
+        } catch (Exception | LinkageError e) {
             log.debug("Failed to extract output response: {}", e.getMessage());
         }
 
@@ -158,25 +161,25 @@ public final class ChatCompletionUsageExtractor {
      */
     static String extractInputMessages(ChatCompletionCreateParams params) {
         List<Map<String, String>> messages = new ArrayList<>();
-        for (ChatCompletionMessageParam msg : params.messages()) {
+        for (ChatCompletionMessageParam msg : required(params._messages())) {
             Map<String, String> entry = new LinkedHashMap<>();
             if (msg.isUser()) {
                 entry.put("role", "user");
                 // Content is a union type (text or array of content parts) — use toString()
-                entry.put("content", contentToString(msg.asUser().content()));
+                entry.put("content", contentToString(required(msg.asUser()._content())));
             } else if (msg.isAssistant()) {
                 entry.put("role", "assistant");
                 msg.asAssistant().content().ifPresent(c ->
                     entry.put("content", c.toString()));
             } else if (msg.isSystem()) {
                 entry.put("role", "system");
-                entry.put("content", contentToString(msg.asSystem().content()));
+                entry.put("content", contentToString(required(msg.asSystem()._content())));
             } else if (msg.isDeveloper()) {
                 entry.put("role", "developer");
-                entry.put("content", contentToString(msg.asDeveloper().content()));
+                entry.put("content", contentToString(required(msg.asDeveloper()._content())));
             } else if (msg.isTool()) {
                 entry.put("role", "tool");
-                entry.put("content", contentToString(msg.asTool().content()));
+                entry.put("content", contentToString(required(msg.asTool()._content())));
             }
             if (!entry.isEmpty()) {
                 messages.add(entry);
@@ -207,9 +210,9 @@ public final class ChatCompletionUsageExtractor {
      * Extracts the system prompt from the first system message, if any.
      */
     static String extractSystemPrompt(ChatCompletionCreateParams params) {
-        for (ChatCompletionMessageParam msg : params.messages()) {
+        for (ChatCompletionMessageParam msg : required(params._messages())) {
             if (msg.isSystem()) {
-                return contentToString(msg.asSystem().content());
+                return contentToString(required(msg.asSystem()._content()));
             }
         }
         return null;
@@ -228,10 +231,10 @@ public final class ChatCompletionUsageExtractor {
      * Extracts the assistant's response content from the first choice.
      */
     static String extractOutputResponse(ChatCompletion response) {
-        if (response.choices().isEmpty()) {
+        if (required(response._choices()).isEmpty()) {
             return null;
         }
-        return response.choices().get(0).message().content().orElse(null);
+        return required(required(response._choices()).get(0)._message()).content().orElse(null);
     }
 
     private static String escapeJson(String value) {
