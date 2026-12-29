@@ -7,6 +7,7 @@ import com.openai.models.responses.ResponseCreatedEvent;
 import com.openai.models.responses.ResponseStatus;
 import com.openai.models.responses.ResponseStreamEvent;
 import com.openai.models.responses.ResponseTextDeltaEvent;
+import com.openai.models.responses.ResponseUsage;
 import io.revenium.metering.openai.model.MeteringEvent;
 import io.revenium.metering.openai.model.StopReason;
 import io.revenium.metering.openai.model.UsageMetadata;
@@ -19,6 +20,7 @@ import org.slf4j.LoggerFactory;
 
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 import static io.revenium.metering.openai.provider.extraction.SdkFields.required;
@@ -33,7 +35,7 @@ import static io.revenium.metering.openai.provider.extraction.SdkFields.required
  * {@link AtomicReference} so that {@link #close()} can trigger it if needed.
  *
  * <p>Key difference from {@link MeteringStreamResponse}: usage is NOT delivered as a trailing
- * chunk. Instead, it arrives embedded inside {@code ResponseCompletedEvent.response().usage()}.
+ * chunk. Instead, it arrives inside the answer of the final event: completed, incomplete or failed.
  * TTFT comes from the first non-empty {@code ResponseTextDeltaEvent.delta()}.
  *
  * <p>Metering is fired exactly once per stream via {@link #close()}.
@@ -131,6 +133,26 @@ final class MeteringResponseStreamResponse implements StreamResponse<ResponseStr
 
         pendingMeteringAction.set(meteringAction);
 
+        Consumer<ResponseUsage> readUsage = u -> {
+            // Kept if the token details are missing and the next call throws.
+            inputTokens[0] = required(u._inputTokens());
+            outputTokens[0] = required(u._outputTokens());
+            totalTokens[0] = required(u._totalTokens());
+
+            UsageDetailsExtractor.UsageDetails usageDetails = UsageDetailsExtractor.from(u);
+            inputTokens[0] = usageDetails.inputTokenCount();
+            cacheCreationTokens[0] = usageDetails.cacheCreationTokenCount();
+            cacheCreation12hTokens[0] = usageDetails.cacheCreation12hTokenCount();
+            cacheReadTokens[0] = usageDetails.cacheReadTokenCount();
+            reasoningTokens[0] = usageDetails.reasoningTokenCount();
+        };
+        Consumer<Response> readUnfinishedAnswer = response -> {
+            if (model[0] == null) {
+                model[0] = required(response._model()).asString();
+            }
+            response.usage().ifPresent(readUsage);
+        };
+
         return delegate.stream().peek(event -> {
             try {
                 // TTFT: first ResponseTextDeltaEvent with non-empty delta (RESP-04)
@@ -153,28 +175,19 @@ final class MeteringResponseStreamResponse implements StreamResponse<ResponseStr
                     ResponseCompletedEvent completedEvent = event.completed().get();
                     Response r = required(completedEvent._response());
                     model[0] = required(r._model()).asString(); // override with confirmed value
-                    r.usage().ifPresent(u -> {
-                        // Kept if the token details are missing and the next call throws.
-                        inputTokens[0] = required(u._inputTokens());
-                        outputTokens[0] = required(u._outputTokens());
-                        totalTokens[0] = required(u._totalTokens());
-
-                        UsageDetailsExtractor.UsageDetails usageDetails = UsageDetailsExtractor.from(u);
-                        inputTokens[0] = usageDetails.inputTokenCount();
-                        cacheCreationTokens[0] = usageDetails.cacheCreationTokenCount();
-                        cacheCreation12hTokens[0] = usageDetails.cacheCreation12hTokenCount();
-                        cacheReadTokens[0] = usageDetails.cacheReadTokenCount();
-                        reasoningTokens[0] = usageDetails.reasoningTokenCount();
-                    });
+                    r.usage().ifPresent(readUsage);
                     statusStr[0] = r.status().map(ResponseStatus::asString).orElse(null);
                 }
 
-                // Track failed/incomplete terminal events for stop reason
                 if (event.isFailed()) {
                     statusStr[0] = "failed";
+                    event.failed().ifPresent(failedEvent ->
+                            readUnfinishedAnswer.accept(required(failedEvent._response())));
                 }
                 if (event.isIncomplete()) {
                     statusStr[0] = "incomplete";
+                    event.incomplete().ifPresent(incompleteEvent ->
+                            readUnfinishedAnswer.accept(required(incompleteEvent._response())));
                 }
             } catch (Exception e) {
                 log.debug("Error processing response stream event: {}", e.getMessage());

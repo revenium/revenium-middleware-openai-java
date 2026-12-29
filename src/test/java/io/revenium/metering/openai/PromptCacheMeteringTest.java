@@ -14,6 +14,7 @@ import com.openai.core.http.AsyncStreamResponse;
 import com.openai.core.http.StreamResponse;
 import com.openai.models.chat.completions.ChatCompletionCreateParams;
 import com.openai.models.responses.ResponseCreateParams;
+import com.openai.models.responses.ResponseStreamEvent;
 import io.revenium.metering.openai.config.ReveniumConfig;
 import io.revenium.metering.openai.model.MeteringEvent;
 import io.revenium.metering.openai.transport.MeteringClient;
@@ -43,6 +44,9 @@ import static org.mockito.Mockito.verify;
 class PromptCacheMeteringTest {
 
     private static final String MODEL = "unlisted-model";
+    private static final String MODEL_JSON = "\"" + MODEL + "\"";
+    private static final String USAGE_WITHOUT_DETAILS =
+            "{\"input_tokens\":2000,\"output_tokens\":45,\"total_tokens\":2045}";
     private static final List<String> CLOCK_FIELDS = List.of(
             "requestTime", "responseTime", "completionStartTime", "requestDuration", "timeToFirstToken");
 
@@ -56,6 +60,34 @@ class PromptCacheMeteringTest {
         Call(boolean responsesApi, boolean streamed) {
             this.responsesApi = responsesApi;
             this.streamed = streamed;
+        }
+    }
+
+    private enum Unfinished {
+        CUT_OFF("incomplete", "{\"reason\":\"max_output_tokens\"}", "TOKEN_LIMIT"),
+        FILTERED("incomplete", "{\"reason\":\"content_filter\"}", "TOKEN_LIMIT"),
+        FAILED("failed", "null", "ERROR");
+
+        private final String status;
+        private final String incompleteDetails;
+        private final String stopReason;
+
+        Unfinished(String status, String incompleteDetails, String stopReason) {
+            this.status = status;
+            this.incompleteDetails = incompleteDetails;
+            this.stopReason = stopReason;
+        }
+
+        private String answer(String model, String usage) {
+            return responseJson(model, status, incompleteDetails, usage);
+        }
+
+        private String body(Call call, String usage) {
+            return call.streamed ? createdEvent() + finalEvent(MODEL_JSON, usage) : answer(MODEL_JSON, usage);
+        }
+
+        private String finalEvent(String model, String usage) {
+            return event("response." + status, answer(model, usage));
         }
     }
 
@@ -179,30 +211,115 @@ class PromptCacheMeteringTest {
     @ParameterizedTest
     @EnumSource(value = Call.class, names = {"RESPONSES_STREAMED", "RESPONSES_ASYNC_STREAMED"})
     void keepsTheCountsOfAStreamedResponseWithoutTokenDetails(Call call) throws Exception {
-        String usage = "{\"input_tokens\":2000,\"output_tokens\":45,\"total_tokens\":2045}";
-        JsonNode record = recordOf(call, usage);
+        JsonNode record = recordOf(call, USAGE_WITHOUT_DETAILS);
         assertThat(record.get("inputTokenCount").asLong()).isEqualTo(2000);
         assertThat(record.get("outputTokenCount").asLong()).isEqualTo(45);
         assertThat(record.get("totalTokenCount").asLong()).isEqualTo(2045);
     }
 
+    @ParameterizedTest
+    @EnumSource(value = Call.class, names = {"RESPONSES", "RESPONSES_STREAMED", "RESPONSES_ASYNC", "RESPONSES_ASYNC_STREAMED"})
+    void recordsTheUsageOfAnUnfinishedAnswer(Call call) throws Exception {
+        String usage = responsesUsage("\"cached_tokens\":300,\"cache_write_tokens\":1500,"
+                + "\"cache_write_tokens_details\":{\"ttl_30m_tokens\":500,\"ttl_12h_tokens\":1000}");
+        String cacheCounts = "\"cacheCreationTokenCount\":1500,\"cacheCreation12hTokenCount\":1000,\"cacheReadTokenCount\":300,";
+        for (Unfinished unfinished : Unfinished.values()) {
+            assertThat(recordOfReply(call, unfinished.body(call, usage)))
+                    .as(unfinished.name())
+                    .isEqualTo(expected(call, 500, cacheCounts, unfinished.stopReason));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Call.class, names = {"RESPONSES_STREAMED", "RESPONSES_ASYNC_STREAMED"})
+    void keepsWhatCanBeReadOfAnUnfinishedStream(Call call) throws Exception {
+        for (String body : List.of(
+                Unfinished.CUT_OFF.body(call, USAGE_WITHOUT_DETAILS),
+                Unfinished.CUT_OFF.finalEvent(MODEL_JSON, USAGE_WITHOUT_DETAILS),
+                createdEvent() + Unfinished.CUT_OFF.finalEvent("null", USAGE_WITHOUT_DETAILS))) {
+            JsonNode record = recordOfReply(call, body);
+            assertThat(record.path("model").asText()).as(body).isEqualTo(MODEL);
+            assertThat(record.path("stopReason").asText()).as(body).isEqualTo("TOKEN_LIMIT");
+            assertThat(record.path("inputTokenCount").asLong()).as(body).isEqualTo(2000);
+            assertThat(record.path("outputTokenCount").asLong()).as(body).isEqualTo(45);
+            assertThat(record.path("totalTokenCount").asLong()).as(body).isEqualTo(2045);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Call.class, names = {"RESPONSES", "RESPONSES_STREAMED", "RESPONSES_ASYNC", "RESPONSES_ASYNC_STREAMED"})
+    void recordsAnUnfinishedAnswerWithoutUsage(Call call) throws Exception {
+        for (Unfinished unfinished : List.of(Unfinished.CUT_OFF, Unfinished.FAILED)) {
+            JsonNode record = recordOfReply(call, unfinished.body(call, "null"));
+            assertThat(record.path("model").asText()).isEqualTo(MODEL);
+            assertThat(record.path("stopReason").asText()).isEqualTo(unfinished.stopReason);
+            assertThat(record.has("inputTokenCount")).isFalse();
+            assertThat(record.has("outputTokenCount")).isFalse();
+            assertThat(record.has("totalTokenCount")).isFalse();
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Call.class, names = {"RESPONSES_STREAMED", "RESPONSES_ASYNC_STREAMED"})
+    void recordsNoCountsWhenTheCallerClosesEarly(Call call) throws Exception {
+        stubReply(call, Unfinished.CUT_OFF.body(call, USAGE_WITHOUT_DETAILS));
+
+        readFirstEventOnly(call);
+
+        JsonNode record = sentRecord();
+        assertThat(record.path("model").asText()).isEqualTo(MODEL);
+        assertThat(record.has("inputTokenCount")).isFalse();
+        assertThat(record.has("outputTokenCount")).isFalse();
+        assertThat(record.has("totalTokenCount")).isFalse();
+    }
+
+    private void readFirstEventOnly(Call call) {
+        ResponseCreateParams params = ResponseCreateParams.builder().model(MODEL).input("Hi").build();
+        if (call == Call.RESPONSES_STREAMED) {
+            try (StreamResponse<ResponseStreamEvent> stream =
+                    client.responses().createStreaming(params, RequestOptions.none())) {
+                assertThat(stream.stream().findFirst()).isPresent();
+            }
+            return;
+        }
+        AsyncStreamResponse<ResponseStreamEvent> stream =
+                client.responsesAsync().createStreaming(params, RequestOptions.none());
+        stream.subscribe(event -> stream.close());
+    }
+
     private JsonNode record(Call call, String inputDetails) throws Exception {
         String usage = call.responsesApi
-                ? "{\"input_tokens\":2000,\"input_tokens_details\":{" + inputDetails + "},"
-                        + "\"output_tokens\":45,\"output_tokens_details\":{\"reasoning_tokens\":12},\"total_tokens\":2045}"
+                ? responsesUsage(inputDetails)
                 : "{\"prompt_tokens\":2000,\"prompt_tokens_details\":{" + inputDetails + "},"
                         + "\"completion_tokens\":45,\"completion_tokens_details\":{\"reasoning_tokens\":12},\"total_tokens\":2045}";
         return recordOf(call, usage);
     }
 
+    private static String responsesUsage(String inputDetails) {
+        return "{\"input_tokens\":2000,\"input_tokens_details\":{" + inputDetails + "},"
+                + "\"output_tokens\":45,\"output_tokens_details\":{\"reasoning_tokens\":12},\"total_tokens\":2045}";
+    }
+
     private JsonNode recordOf(Call call, String usage) throws Exception {
-        clearInvocations(meteringClient);
-        stubFor(post(anyUrl()).willReturn(aResponse()
-                .withHeader("Content-Type", call.streamed ? "text/event-stream" : "application/json")
-                .withBody(call.responsesApi ? responsesBody(call, usage) : chatBody(call, usage))));
+        return recordOfReply(call, call.responsesApi ? responsesBody(call, usage) : chatBody(call, usage));
+    }
+
+    private JsonNode recordOfReply(Call call, String body) throws Exception {
+        stubReply(call, body);
 
         make(call);
 
+        return sentRecord();
+    }
+
+    private void stubReply(Call call, String body) {
+        clearInvocations(meteringClient);
+        stubFor(post(anyUrl()).willReturn(aResponse()
+                .withHeader("Content-Type", call.streamed ? "text/event-stream" : "application/json")
+                .withBody(body)));
+    }
+
+    private JsonNode sentRecord() throws Exception {
         ArgumentCaptor<MeteringEvent> event = ArgumentCaptor.forClass(MeteringEvent.class);
         verify(meteringClient, timeout(5000).times(1)).send(event.capture());
         ObjectNode record = (ObjectNode) recordMapper.readTree(recordMapper.writeValueAsString(event.getValue()));
@@ -211,12 +328,16 @@ class PromptCacheMeteringTest {
     }
 
     private JsonNode expected(Call call, long input, String cacheCounts) throws Exception {
+        return expected(call, input, cacheCounts, "END");
+    }
+
+    private JsonNode expected(Call call, long input, String cacheCounts, String stopReason) throws Exception {
         String messages = call == Call.CHAT || call == Call.CHAT_ASYNC
                 ? ",\"inputMessages\":\"[{\\\"role\\\":\\\"user\\\",\\\"content\\\":\\\"Content{text=Hi}\\\"}]\",\"outputResponse\":\"ok\""
                 : "";
         return recordMapper.readTree("{\"model\":\"" + MODEL + "\",\"inputTokenCount\":" + input
                 + ",\"outputTokenCount\":45,\"totalTokenCount\":2045," + cacheCounts
-                + "\"reasoningTokenCount\":12,\"stopReason\":\"END\",\"provider\":\"openai\",\"modelSource\":\"openai\","
+                + "\"reasoningTokenCount\":12,\"stopReason\":\"" + stopReason + "\",\"provider\":\"openai\",\"modelSource\":\"openai\","
                 + "\"operationType\":\"CHAT\",\"isStreamed\":" + call.streamed
                 + ",\"middlewareSource\":\"JAVA\",\"costType\":\"AI\"" + messages + "}");
     }
@@ -261,11 +382,22 @@ class PromptCacheMeteringTest {
     }
 
     private static String responsesBody(Call call, String usage) {
-        String response = "{\"id\":\"r1\",\"object\":\"response\",\"created_at\":1,\"model\":\"" + MODEL + "\",\"output\":[],"
-                + "\"status\":\"completed\",\"parallel_tool_calls\":true,\"tool_choice\":\"auto\",\"tools\":[],\"usage\":" + usage + "}";
-        return call.streamed
-                ? "event: response.completed\ndata: {\"type\":\"response.completed\",\"sequence_number\":1,\"response\":"
-                        + response + "}\n\n"
-                : response;
+        String response = responseJson(MODEL_JSON, "completed", "null", usage);
+        return call.streamed ? event("response.completed", response) : response;
+    }
+
+    private static String responseJson(String model, String status, String incompleteDetails, String usage) {
+        return "{\"id\":\"r1\",\"object\":\"response\",\"created_at\":1,\"model\":" + model + ",\"output\":[],"
+                + "\"status\":\"" + status + "\",\"incomplete_details\":" + incompleteDetails + ","
+                + "\"parallel_tool_calls\":true,\"tool_choice\":\"auto\",\"tools\":[],\"usage\":" + usage + "}";
+    }
+
+    private static String createdEvent() {
+        return event("response.created", responseJson(MODEL_JSON, "in_progress", "null", "null"));
+    }
+
+    private static String event(String type, String response) {
+        return "event: " + type + "\ndata: {\"type\":\"" + type + "\",\"sequence_number\":1,\"response\":"
+                + response + "}\n\n";
     }
 }

@@ -3,6 +3,7 @@ package io.revenium.metering.openai.wrapper;
 import com.openai.core.http.AsyncStreamResponse;
 import com.openai.models.responses.Response;
 import com.openai.models.responses.ResponseStreamEvent;
+import com.openai.models.responses.ResponseUsage;
 import io.revenium.metering.openai.model.MeteringEvent;
 import io.revenium.metering.openai.model.StopReason;
 import io.revenium.metering.openai.model.UsageMetadata;
@@ -17,6 +18,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
+import java.util.function.Consumer;
 
 import static io.revenium.metering.openai.provider.extraction.SdkFields.required;
 
@@ -80,6 +82,26 @@ final class MeteringAsyncResponseStreamResponse implements AsyncStreamResponse<R
         final Long[] cacheReadTokensRef = cacheReadTokens;
         final Long[] reasoningTokensRef = reasoningTokens;
 
+        Consumer<ResponseUsage> readUsage = u -> {
+            // Kept if the token details are missing and the next call throws.
+            inputTokensRef[0] = required(u._inputTokens());
+            outputTokensRef[0] = required(u._outputTokens());
+            totalTokensRef[0] = required(u._totalTokens());
+
+            UsageDetailsExtractor.UsageDetails usageDetails = UsageDetailsExtractor.from(u);
+            inputTokensRef[0] = usageDetails.inputTokenCount();
+            cacheCreationTokensRef[0] = usageDetails.cacheCreationTokenCount();
+            cacheCreation12hTokensRef[0] = usageDetails.cacheCreation12hTokenCount();
+            cacheReadTokensRef[0] = usageDetails.cacheReadTokenCount();
+            reasoningTokensRef[0] = usageDetails.reasoningTokenCount();
+        };
+        Consumer<Response> readUnfinishedAnswer = response -> {
+            if (modelRef[0] == null) {
+                modelRef[0] = required(response._model()).asString();
+            }
+            response.usage().ifPresent(readUsage);
+        };
+
         delegate.subscribe(new Handler<ResponseStreamEvent>() {
             @Override
             public void onNext(ResponseStreamEvent event) {
@@ -101,34 +123,18 @@ final class MeteringAsyncResponseStreamResponse implements AsyncStreamResponse<R
                             Response response = required(completedEvent._response());
                             modelRef[0] = required(response._model()).asString();
                             response.status().ifPresent(s -> statusRef[0] = s.asString());
-                            response.usage().ifPresent(u -> {
-                                // Kept if the token details are missing and the next call throws.
-                                inputTokensRef[0] = required(u._inputTokens());
-                                outputTokensRef[0] = required(u._outputTokens());
-                                totalTokensRef[0] = required(u._totalTokens());
-
-                                UsageDetailsExtractor.UsageDetails usageDetails = UsageDetailsExtractor.from(u);
-                                inputTokensRef[0] = usageDetails.inputTokenCount();
-                                cacheCreationTokensRef[0] = usageDetails.cacheCreationTokenCount();
-                                cacheCreation12hTokensRef[0] = usageDetails.cacheCreation12hTokenCount();
-                                cacheReadTokensRef[0] = usageDetails.cacheReadTokenCount();
-                                reasoningTokensRef[0] = usageDetails.reasoningTokenCount();
-                            });
+                            response.usage().ifPresent(readUsage);
                         });
                     }
                     if (event.isFailed()) {
                         statusRef[0] = "failed";
-                        if (modelRef[0] == null) {
-                            event.failed().ifPresent(failedEvent ->
-                                    modelRef[0] = required(required(failedEvent._response())._model()).asString());
-                        }
+                        event.failed().ifPresent(failedEvent ->
+                                readUnfinishedAnswer.accept(required(failedEvent._response())));
                     }
                     if (event.isIncomplete()) {
                         statusRef[0] = "incomplete";
-                        if (modelRef[0] == null) {
-                            event.incomplete().ifPresent(incompleteEvent ->
-                                    modelRef[0] = required(required(incompleteEvent._response())._model()).asString());
-                        }
+                        event.incomplete().ifPresent(incompleteEvent ->
+                                readUnfinishedAnswer.accept(required(incompleteEvent._response())));
                     }
                 } catch (Exception ignored) {
                     // Event observation errors must not affect delivery — RESIL-01
