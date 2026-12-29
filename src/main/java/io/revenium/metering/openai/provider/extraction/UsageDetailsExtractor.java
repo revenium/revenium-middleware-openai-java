@@ -1,5 +1,6 @@
 package io.revenium.metering.openai.provider.extraction;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.openai.core.ObjectMappers;
 import com.openai.models.completions.CompletionUsage;
 import com.openai.models.responses.ResponseUsage;
@@ -71,7 +72,7 @@ public final class UsageDetailsExtractor {
                 .orElse(null);
         return new UsageDetails(
                 inputWithoutCacheWrite(required(usage._promptTokens()), cacheWriteTokens),
-                cacheWriteTokens, cacheReadTokens, reasoningTokens);
+                cacheWriteTokens, null, cacheReadTokens, reasoningTokens);
     }
 
     /**
@@ -90,7 +91,8 @@ public final class UsageDetailsExtractor {
         Long reasoningTokens = required(required(usage._outputTokensDetails())._reasoningTokens());
         return new UsageDetails(
                 inputWithoutCacheWrite(required(usage._inputTokens()), cacheWriteTokens),
-                cacheWriteTokens, cacheReadTokens, reasoningTokens);
+                cacheWriteTokens, cacheWrite12hTokens(inputDetails, cacheWriteTokens),
+                cacheReadTokens, reasoningTokens);
     }
 
     /**
@@ -105,6 +107,22 @@ public final class UsageDetailsExtractor {
             return tokens > 0 ? tokens : null;
         } catch (Exception e) {
             log.debug("Failed to read cache write tokens: {}", e.getMessage());
+            return null;
+        }
+    }
+
+    private static Long cacheWrite12hTokens(Object inputDetails, Long cacheWriteTokens) {
+        if (cacheWriteTokens == null) {
+            return null;
+        }
+        try {
+            JsonNode share = ObjectMappers.jsonMapper().valueToTree(inputDetails);
+            share = share.path("cache_write_tokens_details").path("ttl_12h_tokens");
+            boolean isPartOfTheWrite = share.isIntegralNumber() && share.canConvertToLong()
+                    && share.asLong() >= 0 && share.asLong() <= cacheWriteTokens;
+            return isPartOfTheWrite ? share.asLong() : null;
+        } catch (Exception e) {
+            log.debug("Failed to read 12-hour cache write tokens: {}", e.getMessage());
             return null;
         }
     }
@@ -125,13 +143,15 @@ public final class UsageDetailsExtractor {
     public static final class UsageDetails {
         private final long inputTokenCount;
         private final Long cacheCreationTokenCount;
+        private final Long cacheCreation12hTokenCount;
         private final Long cacheReadTokenCount;
         private final Long reasoningTokenCount;
 
-        UsageDetails(long inputTokenCount, Long cacheCreationTokenCount,
+        UsageDetails(long inputTokenCount, Long cacheCreationTokenCount, Long cacheCreation12hTokenCount,
                      Long cacheReadTokenCount, Long reasoningTokenCount) {
             this.inputTokenCount = inputTokenCount;
             this.cacheCreationTokenCount = cacheCreationTokenCount;
+            this.cacheCreation12hTokenCount = cacheCreation12hTokenCount;
             this.cacheReadTokenCount = cacheReadTokenCount;
             this.reasoningTokenCount = reasoningTokenCount;
         }
@@ -142,6 +162,10 @@ public final class UsageDetailsExtractor {
 
         public Long cacheCreationTokenCount() {
             return cacheCreationTokenCount;
+        }
+
+        public Long cacheCreation12hTokenCount() {
+            return cacheCreation12hTokenCount;
         }
 
         public Long cacheReadTokenCount() {

@@ -64,6 +64,7 @@ final class MeteringAsyncResponseStreamResponse implements AsyncStreamResponse<R
         Long[] outputTokens = {null};
         Long[] totalTokens = {null};
         Long[] cacheCreationTokens = {null};
+        Long[] cacheCreation12hTokens = {null};
         Long[] cacheReadTokens = {null};
         Long[] reasoningTokens = {null};
         long requestTimeCaptured = this.requestTime;
@@ -75,6 +76,7 @@ final class MeteringAsyncResponseStreamResponse implements AsyncStreamResponse<R
         final Long[] outputTokensRef = outputTokens;
         final Long[] totalTokensRef = totalTokens;
         final Long[] cacheCreationTokensRef = cacheCreationTokens;
+        final Long[] cacheCreation12hTokensRef = cacheCreation12hTokens;
         final Long[] cacheReadTokensRef = cacheReadTokens;
         final Long[] reasoningTokensRef = reasoningTokens;
 
@@ -108,6 +110,7 @@ final class MeteringAsyncResponseStreamResponse implements AsyncStreamResponse<R
                                 UsageDetailsExtractor.UsageDetails usageDetails = UsageDetailsExtractor.from(u);
                                 inputTokensRef[0] = usageDetails.inputTokenCount();
                                 cacheCreationTokensRef[0] = usageDetails.cacheCreationTokenCount();
+                                cacheCreation12hTokensRef[0] = usageDetails.cacheCreation12hTokenCount();
                                 cacheReadTokensRef[0] = usageDetails.cacheReadTokenCount();
                                 reasoningTokensRef[0] = usageDetails.reasoningTokenCount();
                             });
@@ -149,6 +152,7 @@ final class MeteringAsyncResponseStreamResponse implements AsyncStreamResponse<R
                             outputTokensRef[0],
                             totalTokensRef[0],
                             cacheCreationTokensRef[0],
+                            cacheCreation12hTokensRef[0],
                             cacheReadTokensRef[0],
                             reasoningTokensRef[0],
                             metadata,
@@ -183,6 +187,7 @@ final class MeteringAsyncResponseStreamResponse implements AsyncStreamResponse<R
             Long outputTokensVal,
             Long totalTokensVal,
             Long cacheCreationTokensVal,
+            Long cacheCreation12hTokensVal,
             Long cacheReadTokensVal,
             Long reasoningTokensVal,
             UsageMetadata metadataVal,
@@ -211,6 +216,7 @@ final class MeteringAsyncResponseStreamResponse implements AsyncStreamResponse<R
                     .outputTokenCount(outputTokensVal)
                     .totalTokenCount(totalTokensVal)
                     .cacheCreationTokenCount(cacheCreationTokensVal)
+                    .cacheCreation12hTokenCount(cacheCreation12hTokensVal)
                     .cacheReadTokenCount(cacheReadTokensVal)
                     .reasoningTokenCount(reasoningTokensVal)
                     .stopReason(stopReason)

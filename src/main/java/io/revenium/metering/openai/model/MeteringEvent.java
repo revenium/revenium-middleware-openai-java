@@ -40,6 +40,7 @@ public final class MeteringEvent {
     private final Long outputTokenCount;
     private final Long totalTokenCount;
     private final Long cacheCreationTokenCount;
+    private final Long cacheCreation12hTokenCount;
     private final Long cacheReadTokenCount;
     private final Long reasoningTokenCount;
 
@@ -87,6 +88,7 @@ public final class MeteringEvent {
         this.outputTokenCount = builder.outputTokenCount;
         this.totalTokenCount = builder.totalTokenCount;
         this.cacheCreationTokenCount = builder.cacheCreationTokenCount;
+        this.cacheCreation12hTokenCount = builder.cacheCreation12hTokenCount;
         this.cacheReadTokenCount = builder.cacheReadTokenCount;
         this.reasoningTokenCount = builder.reasoningTokenCount;
         this.stopReason = builder.stopReason;
@@ -120,6 +122,7 @@ public final class MeteringEvent {
     public Long getOutputTokenCount() { return outputTokenCount; }
     public Long getTotalTokenCount() { return totalTokenCount; }
     public Long getCacheCreationTokenCount() { return cacheCreationTokenCount; }
+    public Long getCacheCreation12hTokenCount() { return cacheCreation12hTokenCount; }
     public Long getCacheReadTokenCount() { return cacheReadTokenCount; }
     public Long getReasoningTokenCount() { return reasoningTokenCount; }
     public String getStopReason() { return stopReason; }
@@ -164,6 +167,7 @@ public final class MeteringEvent {
         private Long outputTokenCount;
         private Long totalTokenCount;
         private Long cacheCreationTokenCount;
+        private Long cacheCreation12hTokenCount;
         private Long cacheReadTokenCount;
         private Long reasoningTokenCount;
         private String stopReason;
@@ -196,6 +200,7 @@ public final class MeteringEvent {
         public Builder outputTokenCount(Long outputTokenCount) { this.outputTokenCount = outputTokenCount; return this; }
         public Builder totalTokenCount(Long totalTokenCount) { this.totalTokenCount = totalTokenCount; return this; }
         public Builder cacheCreationTokenCount(Long cacheCreationTokenCount) { this.cacheCreationTokenCount = cacheCreationTokenCount; return this; }
+        public Builder cacheCreation12hTokenCount(Long cacheCreation12hTokenCount) { this.cacheCreation12hTokenCount = cacheCreation12hTokenCount; return this; }
         public Builder cacheReadTokenCount(Long cacheReadTokenCount) { this.cacheReadTokenCount = cacheReadTokenCount; return this; }
         public Builder reasoningTokenCount(Long reasoningTokenCount) { this.reasoningTokenCount = reasoningTokenCount; return this; }
         public Builder stopReason(String stopReason) { this.stopReason = stopReason; return this; }
