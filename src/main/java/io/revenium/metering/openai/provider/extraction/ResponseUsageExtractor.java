@@ -1,6 +1,7 @@
 package io.revenium.metering.openai.provider.extraction;
 
 import com.openai.models.responses.Response;
+import com.openai.models.responses.ResponseOutputItem;
 import com.openai.models.responses.ResponseStatus;
 import com.openai.models.responses.ResponseUsage;
 import io.revenium.metering.openai.model.MeteringEvent;
@@ -11,7 +12,9 @@ import io.revenium.metering.openai.provider.Provider;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.Optional;
 
 import static io.revenium.metering.openai.provider.extraction.SdkFields.required;
@@ -29,7 +32,7 @@ import static io.revenium.metering.openai.provider.extraction.SdkFields.required
  *   <li>The model is a {@code ResponsesModel} (a union type); use
  *       {@code .asString()} for a plain string model name.</li>
  *   <li>{@code ResponseStatus} replaces {@code finishReason} — values are "completed",
- *       "failed", "incomplete", "cancelled", etc. Mapped via {@link #mapResponseStatus(String)},
+ *       "failed", "incomplete", "cancelled", etc. Mapped via {@link #stopReason(Response)},
  *       NOT via {@link StopReason#fromFinishReason(String)} which expects chat completion values.</li>
  * </ol>
  *
@@ -100,11 +103,6 @@ public final class ResponseUsageExtractor {
             log.debug("Response has no usage field — provider may omit usage data");
         }
 
-        // Extract stop reason — ResponseStatus, NOT finishReason (different string values)
-        // "completed" -> END, "failed" -> ERROR, "incomplete" -> TOKEN_LIMIT, "cancelled" -> ERROR
-        String statusStr = response.status().map(ResponseStatus::asString).orElse(null);
-        String stopReason = mapResponseStatus(statusStr).name();
-
         // Model extraction — ResponsesModel.asString() for correct string representation
         String rawModel = required(response._model()).asString();
 
@@ -128,7 +126,7 @@ public final class ResponseUsageExtractor {
                 .cacheCreation12hTokenCount(cacheCreation12hTokens)
                 .cacheReadTokenCount(cacheReadTokens)
                 .reasoningTokenCount(reasoningTokens)
-                .stopReason(stopReason)
+                .stopReason(stopReason(response).name())
                 .requestTimeMillis(requestTime)
                 .responseTimeMillis(responseTime)
                 .completionStartTimeMillis(responseTime)
@@ -152,6 +150,32 @@ public final class ResponseUsageExtractor {
     }
 
     /**
+     * Returns why a Responses API answer stopped.
+     *
+     * <p>A "completed" answer whose output holds a function call or a custom tool call is
+     * {@link StopReason#END_SEQUENCE}, with or without text, because the caller must run the tool.
+     * Every other answer is mapped from its status alone, so an unfinished answer keeps its own
+     * reason and a status that is missing or not a string counts as no status.
+     *
+     * @param response the SDK Response object (never null)
+     * @return the stop reason, never null
+     */
+    public static StopReason stopReason(Response response) {
+        String status = response.status().flatMap(s -> s._value().asString()).orElse(null);
+        if ("completed".equals(status) && asksCallerToRunTool(response)) {
+            return StopReason.END_SEQUENCE;
+        }
+        return mapResponseStatus(status);
+    }
+
+    private static boolean asksCallerToRunTool(Response response) {
+        List<ResponseOutputItem> output = response._output().asKnown().orElse(List.of());
+        return output.stream()
+                .filter(Objects::nonNull)
+                .anyMatch(item -> item.isFunctionCall() || item.isCustomToolCall());
+    }
+
+    /**
      * Maps a {@link ResponseStatus} string value to the corresponding {@link StopReason}.
      *
      * <p>Cannot use {@link StopReason#fromFinishReason(String)} directly because the Responses
@@ -160,7 +184,7 @@ public final class ResponseUsageExtractor {
      * <p>Mapping:
      * <ul>
      *   <li>{@code null} → {@link StopReason#END} (no status set)</li>
-     *   <li>"completed" → {@link StopReason#END} (normal completion)</li>
+     *   <li>"completed" → {@link StopReason#END} (normal completion, see {@link #stopReason(Response)})</li>
      *   <li>"failed" → {@link StopReason#ERROR}</li>
      *   <li>"incomplete" → {@link StopReason#TOKEN_LIMIT} (truncated due to token limit)</li>
      *   <li>"cancelled" → {@link StopReason#ERROR}</li>
