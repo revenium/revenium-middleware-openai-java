@@ -14,6 +14,8 @@ import com.openai.models.embeddings.EmbeddingCreateParams;
 import com.openai.models.responses.Response;
 import com.openai.models.responses.ResponseCompletedEvent;
 import com.openai.models.responses.ResponseCreateParams;
+import com.openai.models.responses.ResponseCreatedEvent;
+import com.openai.models.responses.ResponseIncompleteEvent;
 import com.openai.models.responses.ResponseStreamEvent;
 import com.openai.models.responses.ResponseUsage;
 import io.revenium.metering.openai.config.ReveniumConfig;
@@ -172,6 +174,25 @@ class MeteringNeverBreaksTheCallTest {
         verify(meteringClient, never()).send(any());
     }
 
+    @ParameterizedTest
+    @EnumSource(value = Call.class, names = {"RESPONSES_STREAMED", "RESPONSES_ASYNC_STREAMED"})
+    void nothingIsSentWhenReadingACutOffAnswerHitsAMissingMethod(Call call) throws Exception {
+        ResponseStreamEvent created = ResponseStreamEvent.ofCreated(ResponseCreatedEvent.builder()
+                .response(ObjectMappers.jsonMapper().readValue(RESPONSE_REPLY, Response.class))
+                .sequenceNumber(0)
+                .build());
+        ResponseStreamEvent cutOff = ResponseStreamEvent.ofIncomplete(ResponseIncompleteEvent.builder()
+                .response(responseWithUnreadableTokenDetails())
+                .sequenceNumber(1)
+                .build());
+        ReveniumInstrumentedClient unreadable =
+                new ReveniumInstrumentedClient(clientStreamingResponses(created, cutOff), CONFIG, meteringClient);
+
+        assertThat(call.plain.applyAsInt(unreadable)).isEqualTo(2);
+
+        verify(meteringClient, never()).send(any());
+    }
+
     @Test
     void anOutOfMemoryErrorStillReachesTheCaller() {
         stubReply(Call.CHAT);
@@ -211,15 +232,19 @@ class MeteringNeverBreaksTheCallTest {
         });
         StreamResponse<ChatCompletionChunk> chunks = streamOf(chunk);
         AsyncStreamResponse<ChatCompletionChunk> asyncChunks = asyncStreamOf(chunk);
-        ResponseStreamEvent completed = completedEventWithUnreadableTokenDetails();
-        StreamResponse<ResponseStreamEvent> events = streamOf(completed);
-        AsyncStreamResponse<ResponseStreamEvent> asyncEvents = asyncStreamOf(completed);
-
-        OpenAIClient openai = mock(OpenAIClient.class, RETURNS_DEEP_STUBS);
+        OpenAIClient openai = clientStreamingResponses(completedEventWithUnreadableTokenDetails());
         when(openai.chat().completions()
                 .createStreaming(any(ChatCompletionCreateParams.class), any(RequestOptions.class))).thenReturn(chunks);
         when(openai.async().chat().completions()
                 .createStreaming(any(ChatCompletionCreateParams.class), any(RequestOptions.class))).thenReturn(asyncChunks);
+        return openai;
+    }
+
+    private static OpenAIClient clientStreamingResponses(ResponseStreamEvent... streamed) {
+        StreamResponse<ResponseStreamEvent> events = streamOf(streamed);
+        AsyncStreamResponse<ResponseStreamEvent> asyncEvents = asyncStreamOf(streamed);
+
+        OpenAIClient openai = mock(OpenAIClient.class, RETURNS_DEEP_STUBS);
         when(openai.responses()
                 .createStreaming(any(ResponseCreateParams.class), any(RequestOptions.class))).thenReturn(events);
         when(openai.async().responses()
@@ -228,6 +253,13 @@ class MeteringNeverBreaksTheCallTest {
     }
 
     private static ResponseStreamEvent completedEventWithUnreadableTokenDetails() throws Exception {
+        return ResponseStreamEvent.ofCompleted(ResponseCompletedEvent.builder()
+                .response(responseWithUnreadableTokenDetails())
+                .sequenceNumber(1)
+                .build());
+    }
+
+    private static Response responseWithUnreadableTokenDetails() throws Exception {
         Response response = ObjectMappers.jsonMapper().readValue(RESPONSE_REPLY, Response.class);
         ResponseUsage usage = mock(ResponseUsage.class, withSettings()
                 .spiedInstance(response.usage().orElseThrow())
@@ -237,25 +269,24 @@ class MeteringNeverBreaksTheCallTest {
                     }
                     return invocation.callRealMethod();
                 }));
-        return ResponseStreamEvent.ofCompleted(ResponseCompletedEvent.builder()
-                .response(response.toBuilder().usage(usage).build())
-                .sequenceNumber(1)
-                .build());
+        return response.toBuilder().usage(usage).build();
     }
 
+    @SafeVarargs
     @SuppressWarnings("unchecked")
-    private static <T> StreamResponse<T> streamOf(T event) {
+    private static <T> StreamResponse<T> streamOf(T... events) {
         StreamResponse<T> stream = mock(StreamResponse.class);
-        when(stream.stream()).thenReturn(Stream.of(event));
+        when(stream.stream()).thenReturn(Stream.of(events));
         return stream;
     }
 
+    @SafeVarargs
     @SuppressWarnings("unchecked")
-    private static <T> AsyncStreamResponse<T> asyncStreamOf(T event) {
+    private static <T> AsyncStreamResponse<T> asyncStreamOf(T... events) {
         AsyncStreamResponse<T> stream = mock(AsyncStreamResponse.class);
         when(stream.subscribe(any(), any())).thenAnswer(invocation -> {
             AsyncStreamResponse.Handler<T> handler = invocation.getArgument(0);
-            handler.onNext(event);
+            Stream.of(events).forEach(handler::onNext);
             handler.onComplete(Optional.empty());
             return stream;
         });

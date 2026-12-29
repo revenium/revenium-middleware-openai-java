@@ -36,10 +36,9 @@ import java.util.function.Consumer;
  * response is always returned.
  *
  * <p>The streaming path wraps the returned {@link StreamResponse} in a
- * {@link MeteringResponseStreamResponse} that captures TTFT and usage from
- * {@code ResponseCompletedEvent.response().usage()}, firing metering on stream close.
- * No stream_options injection is needed — the Responses API always includes usage in the
- * completed event (Pattern 4 from RESEARCH.md).
+ * {@link MeteringResponseStreamResponse} that captures TTFT and the usage in the final event
+ * (completed, incomplete or failed), firing metering on stream close. No stream_options injection
+ * is needed (Pattern 4 from RESEARCH.md).
  *
  * <p>Thread-safe: all per-call state is local to each method invocation. No mutable instance
  * fields. Safe for concurrent use across multiple threads.
@@ -122,11 +121,10 @@ public final class MeteringResponseService implements ResponseService {
 
     /**
      * Delegates to the wrapped service and wraps the returned stream in a
-     * {@link MeteringResponseStreamResponse} that captures TTFT and usage from the
-     * {@code ResponseCompletedEvent}, firing metering on close.
+     * {@link MeteringResponseStreamResponse} that captures TTFT and the usage in the final event
+     * (completed, incomplete or failed), firing metering on close.
      *
-     * <p>No stream_options injection needed — Responses API always includes usage in the
-     * completed event.
+     * <p>No stream_options injection needed.
      */
     @Override
     public StreamResponse<ResponseStreamEvent> createStreaming(
