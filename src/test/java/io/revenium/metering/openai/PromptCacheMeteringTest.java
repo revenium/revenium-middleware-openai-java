@@ -121,6 +121,62 @@ class PromptCacheMeteringTest {
     }
 
     @ParameterizedTest
+    @EnumSource(value = Call.class, names = {"RESPONSES", "RESPONSES_STREAMED", "RESPONSES_ASYNC", "RESPONSES_ASYNC_STREAMED"})
+    void recordsTheTwelveHourPartOfAWrite(Call call) throws Exception {
+        String details = "\"cached_tokens\":0,\"cache_write_tokens\":1500,"
+                + "\"cache_write_tokens_details\":{\"ttl_30m_tokens\":500,\"ttl_12h_tokens\":1000}";
+        assertThat(record(call, details)).isEqualTo(expected(call, 500,
+                "\"cacheCreationTokenCount\":1500,\"cacheCreation12hTokenCount\":1000,\"cacheReadTokenCount\":0,"));
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Call.class, names = {"RESPONSES", "RESPONSES_STREAMED", "RESPONSES_ASYNC", "RESPONSES_ASYNC_STREAMED"})
+    void recordsATwelveHourPartOfZeroAndOfTheWholeWrite(Call call) throws Exception {
+        for (String share : List.of("0", "1500")) {
+            String details = "\"cached_tokens\":0,\"cache_write_tokens\":1500,"
+                    + "\"cache_write_tokens_details\":{\"ttl_12h_tokens\":" + share + "}";
+            assertThat(record(call, details))
+                    .as(share)
+                    .isEqualTo(expected(call, 500, "\"cacheCreationTokenCount\":1500,"
+                            + "\"cacheCreation12hTokenCount\":" + share + ",\"cacheReadTokenCount\":0,"));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Call.class, names = {"RESPONSES", "RESPONSES_STREAMED", "RESPONSES_ASYNC", "RESPONSES_ASYNC_STREAMED"})
+    void recordsNoTwelveHourPartThatIsNotAPartOfTheWrite(Call call) throws Exception {
+        for (String split : List.of("{\"ttl_12h_tokens\":1501}", "{\"ttl_12h_tokens\":-5}",
+                "{\"ttl_12h_tokens\":\"1000\"}", "{\"ttl_12h_tokens\":1000.5}", "{\"ttl_12h_tokens\":null}",
+                "{}", "null")) {
+            String details = "\"cached_tokens\":0,\"cache_write_tokens\":1500,\"cache_write_tokens_details\":" + split;
+            assertThat(record(call, details))
+                    .as(split)
+                    .isEqualTo(expected(call, 500, "\"cacheCreationTokenCount\":1500,\"cacheReadTokenCount\":0,"));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Call.class, names = {"RESPONSES", "RESPONSES_STREAMED", "RESPONSES_ASYNC", "RESPONSES_ASYNC_STREAMED"})
+    void recordsNoTwelveHourPartWhenNothingWasWritten(Call call) throws Exception {
+        for (String share : List.of("0", "1000")) {
+            String details = "\"cached_tokens\":0,\"cache_write_tokens\":0,"
+                    + "\"cache_write_tokens_details\":{\"ttl_12h_tokens\":" + share + "}";
+            assertThat(record(call, details))
+                    .as(share)
+                    .isEqualTo(expected(call, 2000, "\"cacheReadTokenCount\":0,"));
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = Call.class, names = {"CHAT", "CHAT_STREAMED", "CHAT_ASYNC", "CHAT_ASYNC_STREAMED"})
+    void ignoresATwelveHourPartInAChatReply(Call call) throws Exception {
+        String details = "\"cached_tokens\":0,\"cache_write_tokens\":1500,"
+                + "\"cache_write_tokens_details\":{\"ttl_12h_tokens\":1000}";
+        assertThat(record(call, details))
+                .isEqualTo(expected(call, 500, "\"cacheCreationTokenCount\":1500,\"cacheReadTokenCount\":0,"));
+    }
+
+    @ParameterizedTest
     @EnumSource(value = Call.class, names = {"RESPONSES_STREAMED", "RESPONSES_ASYNC_STREAMED"})
     void keepsTheCountsOfAStreamedResponseWithoutTokenDetails(Call call) throws Exception {
         String usage = "{\"input_tokens\":2000,\"output_tokens\":45,\"total_tokens\":2045}";
