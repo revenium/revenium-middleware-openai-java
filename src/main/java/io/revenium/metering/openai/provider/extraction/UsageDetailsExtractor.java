@@ -67,12 +67,16 @@ public final class UsageDetailsExtractor {
         Long cacheWriteTokens = usage.promptTokensDetails()
                 .map(UsageDetailsExtractor::cacheWriteTokens)
                 .orElse(null);
+        Long cacheWrite12hTokens = usage.promptTokensDetails()
+                .map(details -> cacheWrite12hTokens(details, cacheWriteTokens,
+                        "/cache_creation_token_details/ephemeral_12h_input_tokens"))
+                .orElse(null);
         Long reasoningTokens = usage.completionTokensDetails()
                 .flatMap(CompletionUsage.CompletionTokensDetails::reasoningTokens)
                 .orElse(null);
         return new UsageDetails(
                 inputWithoutCacheWrite(required(usage._promptTokens()), cacheWriteTokens),
-                cacheWriteTokens, null, cacheReadTokens, reasoningTokens);
+                cacheWriteTokens, cacheWrite12hTokens, cacheReadTokens, reasoningTokens);
     }
 
     /**
@@ -91,7 +95,8 @@ public final class UsageDetailsExtractor {
         Long reasoningTokens = required(required(usage._outputTokensDetails())._reasoningTokens());
         return new UsageDetails(
                 inputWithoutCacheWrite(required(usage._inputTokens()), cacheWriteTokens),
-                cacheWriteTokens, cacheWrite12hTokens(inputDetails, cacheWriteTokens),
+                cacheWriteTokens,
+                cacheWrite12hTokens(inputDetails, cacheWriteTokens, "/cache_write_tokens_details/ttl_12h_tokens"),
                 cacheReadTokens, reasoningTokens);
     }
 
@@ -111,13 +116,13 @@ public final class UsageDetailsExtractor {
         }
     }
 
-    private static Long cacheWrite12hTokens(Object inputDetails, Long cacheWriteTokens) {
+    private static Long cacheWrite12hTokens(
+            Object inputDetails, Long cacheWriteTokens, String sharePath) {
         if (cacheWriteTokens == null) {
             return null;
         }
         try {
-            JsonNode share = ObjectMappers.jsonMapper().valueToTree(inputDetails);
-            share = share.path("cache_write_tokens_details").path("ttl_12h_tokens");
+            JsonNode share = ObjectMappers.jsonMapper().valueToTree(inputDetails).at(sharePath);
             boolean isPartOfTheWrite = share.isIntegralNumber() && share.canConvertToLong()
                     && share.asLong() >= 0 && share.asLong() <= cacheWriteTokens;
             return isPartOfTheWrite ? share.asLong() : null;

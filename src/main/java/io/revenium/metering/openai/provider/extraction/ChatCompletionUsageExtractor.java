@@ -74,6 +74,7 @@ public final class ChatCompletionUsageExtractor {
         Long outputTokens = null;
         Long totalTokens = null;
         Long cacheCreationTokens = null;
+        Long cacheCreation12hTokens = null;
         Long cacheReadTokens = null;
         Long reasoningTokens = null;
 
@@ -85,6 +86,7 @@ public final class ChatCompletionUsageExtractor {
             UsageDetailsExtractor.UsageDetails usageDetails = UsageDetailsExtractor.from(usage);
             inputTokens = usageDetails.inputTokenCount();
             cacheCreationTokens = usageDetails.cacheCreationTokenCount();
+            cacheCreation12hTokens = usageDetails.cacheCreation12hTokenCount();
             cacheReadTokens = usageDetails.cacheReadTokenCount();
             reasoningTokens = usageDetails.reasoningTokenCount();
         } else {
@@ -115,6 +117,7 @@ public final class ChatCompletionUsageExtractor {
                 .outputTokenCount(outputTokens)
                 .totalTokenCount(totalTokens)
                 .cacheCreationTokenCount(cacheCreationTokens)
+                .cacheCreation12hTokenCount(cacheCreation12hTokens)
                 .cacheReadTokenCount(cacheReadTokens)
                 .reasoningTokenCount(reasoningTokens)
                 .stopReason(stopReason)
