@@ -5,6 +5,7 @@ import io.revenium.metering.openai.MalformedKey;
 import org.assertj.core.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.lang.reflect.Modifier;
@@ -101,9 +102,11 @@ class ReveniumConfigTest {
         return ReveniumConfig.builder().apiKey(key).build().apiKey().equals(key);
     }
 
-    @Test
-    void build_dropsABlankKey_andWarnsOnce() {
-        assertDroppedWithOneWarning(" \u00A0\n");
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = " \u00A0\n")
+    void build_dropsAMissingOrBlankKey_andWarnsOnce(String configuredKey) {
+        assertDroppedWithOneWarning(configuredKey);
     }
 
     private static void assertDroppedWithOneWarning(String configuredKey) {

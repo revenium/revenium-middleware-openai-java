@@ -140,7 +140,7 @@ ReveniumInstrumentedClient client = ReveniumOpenAIMiddleware.wrap(openai, config
 
 Programmatic values override environment variables.
 
-`build()` trims white space around the API key and throws `IllegalStateException` when the key is missing. When the key is blank or holds a character that an HTTP header cannot safely carry, your OpenAI calls still run, usage is not recorded, and one warning says so; the warning does not contain the key.
+`build()` trims white space around the API key. When the key passed to `.apiKey(...)` is null or empty, or when any configured key is blank or holds a character that an HTTP header cannot safely carry, your OpenAI calls still run, usage is not recorded, and one warning says so; the warning does not contain the key. The environment variable is not used in place of a key passed in code. `build()` throws `IllegalStateException` only when `.apiKey(...)` is not called and `REVENIUM_METERING_API_KEY` is not set or is empty.
 
 ## Usage Examples
 
