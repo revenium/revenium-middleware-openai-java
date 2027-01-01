@@ -32,8 +32,8 @@ public final class ReveniumConfig {
     }
 
     /**
-     * Returns the Revenium metering API key, or an empty string when the configured key is blank
-     * or cannot be sent in an HTTP header, in which case usage is not recorded.
+     * Returns the Revenium metering API key, or an empty string when the configured key is missing,
+     * blank or cannot be sent in an HTTP header, in which case usage is not recorded.
      */
     public String apiKey() {
         return apiKey;
@@ -76,10 +76,11 @@ public final class ReveniumConfig {
         }
 
         /**
-         * Sets the Revenium metering API key, overriding any env var value.
+         * Sets the Revenium metering API key, overriding any env var value. With a null or empty
+         * value usage is not recorded, and the env var is not used in its place.
          */
         public Builder apiKey(String apiKey) {
-            this.apiKey = apiKey;
+            this.apiKey = apiKey == null ? NO_KEY : apiKey;
             return this;
         }
 
@@ -92,14 +93,15 @@ public final class ReveniumConfig {
         }
 
         /**
-         * Builds the {@link ReveniumConfig}. White space around the API key is removed. A key that
-         * is then blank, or holds a character that an HTTP header cannot safely carry, is dropped
-         * with one warning that usage is not being recorded.
+         * Builds the {@link ReveniumConfig}. White space around the API key is removed. A key passed
+         * as null or empty, or one that is then blank or holds a character that an HTTP header cannot
+         * safely carry, is dropped with one warning that usage is not being recorded.
          *
-         * @throws IllegalStateException if no API key was provided via env var or programmatic call
+         * @throws IllegalStateException if {@code .apiKey(...)} was not called and
+         *     {@code REVENIUM_METERING_API_KEY} is not set or is empty
          */
         public ReveniumConfig build() {
-            if (apiKey == null || apiKey.isEmpty()) {
+            if (apiKey == null) {
                 throw new IllegalStateException(
                         "API key is required. Set REVENIUM_METERING_API_KEY or call .apiKey(\"...\")");
             }
@@ -111,9 +113,9 @@ public final class ReveniumConfig {
             if (!key.isEmpty() && canBeCarriedInHeader(key)) {
                 return key;
             }
-            log.warn("Revenium usage is not being recorded: the API key is blank or holds a character "
-                    + "that an HTTP header cannot safely carry. Check REVENIUM_METERING_API_KEY or the "
-                    + "value passed to .apiKey(\"...\")");
+            log.warn("Revenium usage is not being recorded: the API key is missing, blank or holds a "
+                    + "character that an HTTP header cannot safely carry. Check "
+                    + "REVENIUM_METERING_API_KEY or the value passed to .apiKey(\"...\")");
             return NO_KEY;
         }
 
