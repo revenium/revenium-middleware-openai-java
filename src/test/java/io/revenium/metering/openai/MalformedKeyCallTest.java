@@ -7,9 +7,12 @@ import com.openai.client.okhttp.OpenAIOkHttpClient;
 import com.openai.models.chat.completions.ChatCompletion;
 import com.openai.models.chat.completions.ChatCompletionCreateParams;
 import io.revenium.metering.openai.config.ReveniumConfig;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
 
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.Stream;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.anyRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
@@ -29,8 +32,15 @@ class MalformedKeyCallTest {
             + "\"message\":{\"role\":\"assistant\",\"content\":\"hello\",\"refusal\":null}}],"
             + "\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":1,\"total_tokens\":2}}";
 
-    @Test
-    void chatCompletion_withAMalformedKey_completes_unmetered(WireMockRuntimeInfo wm) {
+    private static Stream<String> keyWithALineBreak() {
+        return Stream.of(MalformedKey.with('\n'));
+    }
+
+    @ParameterizedTest(name = "[{index}]")
+    @NullAndEmptySource
+    @MethodSource("keyWithALineBreak")
+    void chatCompletion_withAKeyThatCannotBeSent_completes_unmetered(
+            String configuredKey, WireMockRuntimeInfo wm) {
         stubFor(post(urlEqualTo("/openai/chat/completions")).willReturn(okJson(COMPLETION)));
         OpenAIClient openai = OpenAIOkHttpClient.builder()
                 .apiKey("openai-test-key")
@@ -40,7 +50,7 @@ class MalformedKeyCallTest {
 
         String logged = CapturedLog.during(() -> {
             ReveniumConfig config = ReveniumConfig.builder()
-                    .apiKey(MalformedKey.with('\n'))
+                    .apiKey(configuredKey)
                     .baseUrl(wm.getHttpBaseUrl())
                     .build();
             try (ReveniumInstrumentedClient client = ReveniumOpenAIMiddleware.wrap(openai, config)) {
