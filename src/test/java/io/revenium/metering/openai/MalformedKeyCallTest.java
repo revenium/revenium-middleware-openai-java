@@ -7,6 +7,7 @@ import com.openai.client.okhttp.OpenAIOkHttpClient;
 import com.openai.models.chat.completions.ChatCompletion;
 import com.openai.models.chat.completions.ChatCompletionCreateParams;
 import io.revenium.metering.openai.config.ReveniumConfig;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
@@ -41,6 +42,16 @@ class MalformedKeyCallTest {
     @MethodSource("keyWithALineBreak")
     void chatCompletion_withAKeyThatCannotBeSent_completes_unmetered(
             String configuredKey, WireMockRuntimeInfo wm) {
+        assertCompletesUnmetered(ReveniumConfig.builder().apiKey(configuredKey), wm);
+    }
+
+    @Test
+    void chatCompletion_withNoKeyAnywhere_completes_unmetered(WireMockRuntimeInfo wm) {
+        EnvironmentKey.assumeNotSet();
+        assertCompletesUnmetered(ReveniumConfig.builder(), wm);
+    }
+
+    private static void assertCompletesUnmetered(ReveniumConfig.Builder revenium, WireMockRuntimeInfo wm) {
         stubFor(post(urlEqualTo("/openai/chat/completions")).willReturn(okJson(COMPLETION)));
         OpenAIClient openai = OpenAIOkHttpClient.builder()
                 .apiKey("openai-test-key")
@@ -49,10 +60,7 @@ class MalformedKeyCallTest {
         AtomicReference<ChatCompletion> completion = new AtomicReference<>();
 
         String logged = CapturedLog.during(() -> {
-            ReveniumConfig config = ReveniumConfig.builder()
-                    .apiKey(configuredKey)
-                    .baseUrl(wm.getHttpBaseUrl())
-                    .build();
+            ReveniumConfig config = revenium.baseUrl(wm.getHttpBaseUrl()).build();
             try (ReveniumInstrumentedClient client = ReveniumOpenAIMiddleware.wrap(openai, config)) {
                 completion.set(client.chatCompletions().create(ChatCompletionCreateParams.builder()
                         .model("gpt-4o")

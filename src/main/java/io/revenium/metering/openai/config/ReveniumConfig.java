@@ -59,7 +59,7 @@ public final class ReveniumConfig {
      */
     public static final class Builder {
 
-        private String apiKey;
+        private String apiKey = NO_KEY;
         private String baseUrl = "https://api.revenium.ai";
 
         private Builder() {
@@ -93,18 +93,12 @@ public final class ReveniumConfig {
         }
 
         /**
-         * Builds the {@link ReveniumConfig}. White space around the API key is removed. A key passed
-         * as null or empty, or one that is then blank or holds a character that an HTTP header cannot
-         * safely carry, is dropped with one warning that usage is not being recorded.
-         *
-         * @throws IllegalStateException if {@code .apiKey(...)} was not called and
-         *     {@code REVENIUM_METERING_API_KEY} is not set or is empty
+         * Builds the {@link ReveniumConfig}. White space around the API key is removed. When no key
+         * is set in code or in {@code REVENIUM_METERING_API_KEY}, or when the key is null, empty,
+         * blank or holds a character that an HTTP header cannot safely carry, the config holds no key
+         * and one warning says that usage is not being recorded.
          */
         public ReveniumConfig build() {
-            if (apiKey == null) {
-                throw new IllegalStateException(
-                        "API key is required. Set REVENIUM_METERING_API_KEY or call .apiKey(\"...\")");
-            }
             return new ReveniumConfig(sendableKey(apiKey), baseUrl);
         }
 

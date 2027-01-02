@@ -108,17 +108,6 @@ class ReveniumOpenAIMiddlewareTest {
 
     @Test
     void wrap_withClientOnly_usesEnvVarConfig_returnsNonNullContainer() {
-        // This test requires REVENIUM_METERING_API_KEY env var or falls back to
-        // a config that reads env vars. We provide a config via explicit builder
-        // to simulate the env-var overload behavior by using a system property workaround.
-        // The wrap(client) overload calls ReveniumConfig.builder().build() which reads env vars.
-        // We use assumeThat to guard against missing env var.
-        String apiKey = System.getenv("REVENIUM_METERING_API_KEY");
-        org.assertj.core.api.Assumptions.assumeThat(apiKey)
-                .as("REVENIUM_METERING_API_KEY env var must be set for this test")
-                .isNotNull()
-                .isNotEmpty();
-
         ReveniumInstrumentedClient container = ReveniumOpenAIMiddleware.wrap(mockClient);
         assertThat(container).isNotNull();
     }

@@ -1,8 +1,8 @@
 package io.revenium.metering.openai.config;
 
 import io.revenium.metering.openai.CapturedLog;
+import io.revenium.metering.openai.EnvironmentKey;
 import io.revenium.metering.openai.MalformedKey;
-import org.assertj.core.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
@@ -14,7 +14,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 class ReveniumConfigTest {
 
@@ -44,12 +43,9 @@ class ReveniumConfigTest {
     }
 
     @Test
-    void missingApiKeyThrowsIllegalStateException() {
-        // Guard against CI environments where the env var is set
-        Assumptions.assumeThat(System.getenv("REVENIUM_METERING_API_KEY")).isNull();
-        assertThatThrownBy(() -> ReveniumConfig.builder().build())
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("API key is required");
+    void build_withNoKeyAnywhere_holdsNoKey_andWarnsOnce() {
+        EnvironmentKey.assumeNotSet();
+        assertDroppedWithOneWarning(ReveniumConfig.builder());
     }
 
     @Test
@@ -77,7 +73,7 @@ class ReveniumConfigTest {
     @ParameterizedTest
     @ValueSource(ints = {0x00, 0x09, 0x0A, 0x0D, 0x20, 0x7F, 0xE9, 0xFF, 0x2019})
     void build_dropsAKeyNoHeaderCanCarry_andWarnsOnceWithoutRepeatingIt(int character) {
-        assertDroppedWithOneWarning(MalformedKey.with(character));
+        assertDroppedWithOneWarning(ReveniumConfig.builder().apiKey(MalformedKey.with(character)));
     }
 
     @Test
@@ -106,14 +102,13 @@ class ReveniumConfigTest {
     @NullAndEmptySource
     @ValueSource(strings = " \u00A0\n")
     void build_dropsAMissingOrBlankKey_andWarnsOnce(String configuredKey) {
-        assertDroppedWithOneWarning(configuredKey);
+        assertDroppedWithOneWarning(ReveniumConfig.builder().apiKey(configuredKey));
     }
 
-    private static void assertDroppedWithOneWarning(String configuredKey) {
+    private static void assertDroppedWithOneWarning(ReveniumConfig.Builder builder) {
         AtomicReference<ReveniumConfig> built = new AtomicReference<>();
 
-        String logged = CapturedLog.during(
-                () -> built.set(ReveniumConfig.builder().apiKey(configuredKey).build()));
+        String logged = CapturedLog.during(() -> built.set(builder.build()));
 
         assertThat(built.get().apiKey().isEmpty()).isTrue();
         assertThat(CapturedLog.warningsIn(logged)).isEqualTo(1);
