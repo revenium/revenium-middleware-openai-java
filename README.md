@@ -122,7 +122,7 @@ System.out.println(completion.choices().get(0).message().content());
 
 | Variable | Required | Default                  | Description |
 |----------|----------|--------------------------|-------------|
-| `REVENIUM_METERING_API_KEY` | Yes | --                       | Your Revenium API key (starts with `hak_`) |
+| `REVENIUM_METERING_API_KEY` | To record usage | --                       | Your Revenium API key (starts with `hak_`) |
 | `REVENIUM_METERING_BASE_URL` | No | `https://api.revenium.ai` | Revenium API base URL |
 
 ### Programmatic Configuration
@@ -140,7 +140,7 @@ ReveniumInstrumentedClient client = ReveniumOpenAIMiddleware.wrap(openai, config
 
 Programmatic values override environment variables.
 
-`build()` trims white space around the API key. When the key passed to `.apiKey(...)` is null or empty, or when any configured key is blank or holds a character that an HTTP header cannot safely carry, your OpenAI calls still run, usage is not recorded, and one warning says so; the warning does not contain the key. The environment variable is not used in place of a key passed in code. `build()` throws `IllegalStateException` only when `.apiKey(...)` is not called and `REVENIUM_METERING_API_KEY` is not set or is empty.
+`build()` trims white space around the API key. When no key is set in code or in the environment, when the key passed to `.apiKey(...)` is null or empty, or when any configured key is blank or holds a character that an HTTP header cannot safely carry, your OpenAI calls still run, usage is not recorded, and one warning says so; the warning does not contain the key. The warning is visible only when your application has an SLF4J binding. The environment variable is not used in place of a key passed in code.
 
 ## Usage Examples
 

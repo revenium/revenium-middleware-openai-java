@@ -70,9 +70,11 @@ public final class ReveniumOpenAIMiddleware {
      * environment variables automatically via {@link ReveniumConfig#builder()}. This is the
      * zero-configuration overload — set the env vars and call this method.
      *
+     * <p>Without an API key the returned client still works: OpenAI calls run, usage is not recorded,
+     * and one warning says so.
+     *
      * @param client the {@link OpenAIClient} to instrument; must not be null
      * @return a {@link ReveniumInstrumentedClient} wrapping the provided client
-     * @throws IllegalStateException if {@code REVENIUM_METERING_API_KEY} is not set
      */
     public static ReveniumInstrumentedClient wrap(OpenAIClient client) {
         return wrap(client, ReveniumConfig.builder().build());
