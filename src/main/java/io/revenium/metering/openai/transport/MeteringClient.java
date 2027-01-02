@@ -1,10 +1,13 @@
 package io.revenium.metering.openai.transport;
 
 import com.fasterxml.jackson.annotation.JsonAutoDetect;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.PropertyAccessor;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.revenium.metering.openai.config.ReveniumConfig;
+import io.revenium.metering.openai.model.Credential;
 import io.revenium.metering.openai.model.MeteringEvent;
+import io.revenium.metering.openai.model.Subscriber;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -49,6 +52,7 @@ public final class MeteringClient implements AutoCloseable {
 
     private final ReveniumConfig config;
     private final ObjectMapper mapper;
+    private final ObjectMapper logMapper;
     private final HttpClient httpClient;
     private final ExecutorService executor;
 
@@ -62,6 +66,7 @@ public final class MeteringClient implements AutoCloseable {
     public MeteringClient(ReveniumConfig config) {
         this.config = config;
         this.mapper = buildObjectMapper();
+        this.logMapper = buildLogMapper();
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(Duration.ofSeconds(5))
                 .build();
@@ -102,7 +107,7 @@ public final class MeteringClient implements AutoCloseable {
             String url = config.baseUrl() + ENDPOINT_PATH;
 
             if (log.isDebugEnabled()) {
-                log.debug("Metering POST {} {}", url, json);
+                log.debug("Metering POST {} {}", url, logMapper.writeValueAsString(event));
             }
 
             HttpRequest request = HttpRequest.newBuilder()
@@ -163,6 +168,13 @@ public final class MeteringClient implements AutoCloseable {
         return mapper;
     }
 
+    private static ObjectMapper buildLogMapper() {
+        return buildObjectMapper()
+                .addMixIn(MeteringEvent.class, EventWithoutSubscriptionId.class)
+                .addMixIn(Subscriber.class, SubscriberWithoutIdentifiers.class)
+                .addMixIn(Credential.class, CredentialWithoutValue.class);
+    }
+
     /**
      * Builds a bounded dedicated {@link ThreadPoolExecutor} for metering (D-11 through D-14).
      *
@@ -190,5 +202,22 @@ public final class MeteringClient implements AutoCloseable {
         );
 
         return executor;
+    }
+
+    private abstract static class EventWithoutSubscriptionId {
+        @JsonIgnore
+        private String subscriptionId;
+    }
+
+    private abstract static class SubscriberWithoutIdentifiers {
+        @JsonIgnore
+        private String id;
+        @JsonIgnore
+        private String email;
+    }
+
+    private abstract static class CredentialWithoutValue {
+        @JsonIgnore
+        private String value;
     }
 }

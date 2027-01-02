@@ -1,11 +1,17 @@
 package io.revenium.metering.openai.transport;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
 import com.github.tomakehurst.wiremock.junit5.WireMockTest;
+import com.github.tomakehurst.wiremock.verification.LoggedRequest;
 import io.revenium.metering.openai.CapturedLog;
 import io.revenium.metering.openai.MalformedKey;
 import io.revenium.metering.openai.config.ReveniumConfig;
+import io.revenium.metering.openai.model.Credential;
 import io.revenium.metering.openai.model.MeteringEvent;
+import io.revenium.metering.openai.model.Subscriber;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
@@ -15,6 +21,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 import static com.github.tomakehurst.wiremock.client.WireMock.*;
 import static java.util.concurrent.TimeUnit.SECONDS;
@@ -278,5 +285,69 @@ class MeteringClientTest {
         verify(0, postRequestedFor(urlEqualTo("/meter/v2/ai/completions")));
         assertThat(CapturedLog.warningsIn(logged)).isEqualTo(1);
         assertThat(MalformedKey.partsFoundIn(logged)).isEmpty();
+    }
+
+    @Test
+    void send_withDebugLoggingOn_logsThePayloadWithoutCredentialValueOrSubscriberIdentifiers(
+            WireMockRuntimeInfo wm) throws Exception {
+        stubFor(post(urlEqualTo("/meter/v2/ai/completions"))
+                .willReturn(aResponse().withStatus(201)));
+        String credentialValue = MalformedKey.plain();
+        String subscriberId = "subscriber-quince";
+        String email = "saffron@example.com";
+        String subscriptionId = "subscription-juniper";
+        MeteringEvent event = MeteringEvent.builder()
+                .model("gpt-4o")
+                .stopReason("END")
+                .inputTokenCount(100L)
+                .outputTokenCount(50L)
+                .totalTokenCount(150L)
+                .provider("openai")
+                .subscriptionId(subscriptionId)
+                .subscriber(Subscriber.builder()
+                        .id(subscriberId)
+                        .email(email)
+                        .credential(Credential.builder()
+                                .name("test-credential")
+                                .value(credentialValue)
+                                .build())
+                        .build())
+                .build();
+
+        String logged = CapturedLog.during(() -> {
+            try (MeteringClient debugClient = buildClient(wm)) {
+                debugClient.send(event);
+            }
+        });
+
+        List<LoggedRequest> requests = findAll(postRequestedFor(urlEqualTo("/meter/v2/ai/completions")));
+        assertThat(requests.size()).as("requests sent").isEqualTo(1);
+        ObjectMapper reader = new ObjectMapper();
+        ObjectNode sent = (ObjectNode) reader.readTree(requests.get(0).getBodyAsString());
+        assertSent(sent, "/subscriber/credential/value", credentialValue);
+        assertSent(sent, "/subscriber/id", subscriberId);
+        assertSent(sent, "/subscriber/email", email);
+        assertSent(sent, "/subscriptionId", subscriptionId);
+
+        List<String> payloadLines = logged.lines()
+                .filter(line -> line.contains("Metering POST "))
+                .collect(Collectors.toList());
+        assertThat(payloadLines.size()).as("payload lines logged").isEqualTo(1);
+
+        assertThat(MalformedKey.partsFoundIn(logged)).as("credential value in the log").isEmpty();
+        assertThat(logged.contains(subscriberId)).as("subscriber id in the log").isFalse();
+        assertThat(logged.contains(email)).as("email in the log").isFalse();
+        assertThat(logged.contains(subscriptionId)).as("subscription id in the log").isFalse();
+
+        ((ObjectNode) sent.at("/subscriber/credential")).remove("value");
+        ((ObjectNode) sent.at("/subscriber")).remove(List.of("id", "email"));
+        sent.remove("subscriptionId");
+        String payloadLine = payloadLines.get(0);
+        JsonNode shown = reader.readTree(payloadLine.substring(payloadLine.indexOf('{')));
+        assertThat(shown.equals(sent)).as("the rest of the payload is logged").isTrue();
+    }
+
+    private static void assertSent(JsonNode sent, String path, String value) {
+        assertThat(sent.at(path).asText().equals(value)).as("%s is in the request", path).isTrue();
     }
 }
